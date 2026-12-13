@@ -9,6 +9,7 @@ import { CopyButton, Out } from './Bits'
 import { BRAND } from './brand'
 import { usd } from './format'
 import { Logo } from './Logo'
+import { Sky } from './Sky'
 import { accountUrl, pageTitle, pumpUrl, tokenUrl, useDeskPage, useScrolled } from './shell'
 
 /** The engine's defaults. The page shows the running engine's own numbers as soon as it answers. */
@@ -94,7 +95,8 @@ export default function How() {
         </div>
       </header>
 
-      <section className="how-hero">
+      <section className="how-hero night">
+        <Sky star={[0.87, 0.24]} narrow={[0.85, 34]} seed={42} />
         <span className="label">How it works</span>
         <h1>A market maker that pays for itself, thinks for itself, and shows its reasons.</h1>
         <p>

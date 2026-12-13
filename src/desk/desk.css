@@ -349,12 +349,13 @@ html.desk-page body {
 
 /* ---- how it works ---- */
 .desk.how { max-width: 1120px; }
-.desk .how-hero { max-width: 780px; padding: 34px 0 10px; }
-.desk .how-hero .label { color: #3f4bd0; font-weight: 600; }
-.desk .how-hero h1 { margin-top: 10px; color: var(--ink); font-size: clamp(30px, 4.6vw, 50px); font-weight: 600; line-height: 1.08; letter-spacing: -0.035em; text-wrap: balance; }
-.desk .how-hero p { margin-top: 18px; color: var(--text); font-size: 17.5px; line-height: 1.6; }
-.desk .how-hero .how-live { display: flex; align-items: flex-start; gap: 10px; margin-top: 20px; padding: 12px 16px; border-radius: 14px; background: var(--card); box-shadow: var(--shadow); font-size: 14px; line-height: 1.5; }
-.desk .how-live i { flex: 0 0 auto; width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; background: #c98a2b; }
+.desk .how-hero { margin-top: 10px; padding: clamp(26px, 5.4vw, 68px) clamp(20px, 5vw, 64px); border-radius: 28px; }
+.desk .how-hero > :not(.sky) { max-width: 760px; }
+.desk .how-hero .label { color: #b9c1ff; font-weight: 600; }
+.desk .how-hero h1 { margin-top: 12px; color: var(--ink); font-size: clamp(31px, 5.2vw, 58px); font-weight: 600; line-height: 1.05; letter-spacing: -0.04em; text-wrap: balance; }
+.desk .how-hero p { margin-top: 20px; color: #d3d8e4; font-size: 17.5px; line-height: 1.6; }
+.desk .how-hero .how-live { display: flex; align-items: flex-start; gap: 10px; margin-top: 24px; padding: 12px 16px; border: 1px solid rgba(255, 255, 255, 0.13); border-radius: 14px; background: rgba(255, 255, 255, 0.07); color: #d3d8e4; font-size: 14px; line-height: 1.5; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.desk .how-live i { flex: 0 0 auto; width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; background: #f0a94a; }
 .desk .how-live i.on { background: var(--buy); }
 .desk .how-body { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 56px; align-items: start; margin-top: 30px; }
 .desk .how-toc { position: sticky; top: 88px; max-height: calc(100dvh - 110px); overflow-y: auto; }
@@ -476,3 +477,34 @@ html.desk-page body {
   .desk .cap strong.up, .desk .cap strong.down, .desk .said.typing span::after { animation: none; }
   html.desk-page { scroll-behavior: auto; }
 }
+
+/* ---- night: the sky behind everything that is Astra's. The market stays on white paper. ---- */
+.desk .night {
+  --ink: #ffffff;
+  --text: #c6ccd9;
+  --muted: #909ab0;
+  --faint: #838da3;
+  --line: rgba(255, 255, 255, 0.11);
+  --accent: #aab3ff;
+  --accent-soft: rgba(138, 151, 255, 0.2);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: radial-gradient(95% 130% at 88% 0%, #172850 0%, #0b1329 44%, #06080f 100%);
+  box-shadow: 0 1px 2px rgba(6, 8, 15, 0.2), 0 26px 50px -24px rgba(11, 19, 41, 0.6);
+  color: var(--text);
+}
+.desk .night > .sky { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; pointer-events: none; }
+.desk .night .said { color: #f2f4fa; }
+.desk .night .src { background: rgba(255, 255, 255, 0.12); color: #e3e7ff; }
+.desk .night .src.missed { background: rgba(240, 152, 58, 0.2); color: #ffcd94; }
+.desk .night .src.fallback { background: rgba(255, 255, 255, 0.1); color: #d6dbe7; }
+.desk .night h1 em, .desk .night h3 em { color: #d0d6ff; }
+.desk .night .out, .desk .night .link-btn { color: #bcc4ff; }
+.desk .night .thought-error { color: #ffcd94; }
+.desk .night .auto { background: rgba(255, 255, 255, 0.1); color: #d6dbe7; }
+.desk .night .dot { background: transparent; }
+.desk .night .thought-list ul { scrollbar-color: rgba(255, 255, 255, 0.22) transparent; }
+.desk .night .thought-list button:hover { background: rgba(255, 255, 255, 0.06); }
+.desk .night .thought-list button.on { background: rgba(255, 255, 255, 0.1); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); }
+.desk .night.mind-feed .card-head h2 svg, .desk .night.mind .label svg { color: #ffd9a8; }

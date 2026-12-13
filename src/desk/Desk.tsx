@@ -11,6 +11,7 @@ import { LiveChart } from './LiveChart'
 import { Logo } from './Logo'
 import { CopyButton, Out } from './Bits'
 import { Mind } from './Mind'
+import { Sky } from './Sky'
 import { ago, clock, compact, shortAddress, sol, span, usd } from './format'
 import { CHANGE, accountUrl, pageTitle, pumpUrl, tokenUrl, txUrl, useDeskPage, useEased, useScrolled, useTick } from './shell'
 
@@ -392,7 +393,8 @@ export default function Desk() {
             {k ? `${usd(priceUsd)} a token` : 'Waiting for the SOL price'} · {stats.venue === 'pool' ? 'PumpSwap pool' : 'bonding curve'} · {stats.tradeFeePct.toFixed(2)}% trade fee
           </span>
         </div>
-        <div className="mind">
+        <div className="mind night">
+          <Sky star={[0.86, 0.24]} awake={stats.thinking} burst={state.thoughts[state.thoughts.length - 1]?.id} />
           <span className="label"><Sparkles size={13} />{astra === 'offline' ? 'Astra is offline · fallback policy' : astra === 'retrying' ? `Astra · ${state.model} · missed a call, strategy kept` : `Astra · ${state.model}`}</span>
           <h1>{stats.stance}{lastChange && <em>{lastChange}</em>}</h1>
           <p>{stats.style || 'Astra has not said yet how it is making this market.'}</p>

@@ -4,6 +4,7 @@ import type { EngineAction, Stats, Thought } from '@/types/engine'
 import { ago, clock, usd } from './format'
 import { Out } from './Bits'
 import { CHANGE, txUrl } from './shell'
+import { Sky } from './Sky'
 
 const VERB: Record<EngineAction['kind'], string> = { buy: 'Bought', sell: 'Sold', burn: 'Burned', claim: 'Claimed fees' }
 const SOURCE: Record<Thought['source'], string> = { astra: 'Astra', missed: 'No answer', fallback: 'Safe mode' }
@@ -73,7 +74,8 @@ export function Mind({ thoughts, actions, stats, model, solUsd, live }: {
   const offline = stats.astra === 'offline'
 
   return (
-    <section className="card mind-feed" aria-labelledby="mind-title">
+    <section className="card mind-feed night" aria-labelledby="mind-title">
+      <Sky star={[0.61, 34]} narrow={[0.86, 30]} awake={stats.thinking} burst={latest?.id} seed={21} />
       <header className="card-head">
         <h2 id="mind-title"><Sparkles size={16} aria-hidden="true" />Astra’s thinking</h2>
         <span className="hint">{offline ? 'Astra is offline: the fallback policy is deciding' : `In its own words · ${model}`}</span>
