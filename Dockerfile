@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 # One Node server: the desk, its read-only API and the engine. Dokploy runs it as a Swarm service
 # and updates it start-first, so the new version takes over before the old one stops (docs/DOKPLOY.md).
-FROM node:22-bookworm-slim AS dependencies
+# Node 26: the pump SDK does not load on Node 22 (its ESM build imports names from a CommonJS package).
+FROM node:26-bookworm-slim AS dependencies
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -19,7 +20,7 @@ RUN BUILD_ID="${DEPLOYMENT_ID:-$(date +%s)}" \
 FROM dependencies AS production-dependencies
 RUN npm prune --omit=dev --no-audit --no-fund
 
-FROM node:22-bookworm-slim AS app
+FROM node:26-bookworm-slim AS app
 WORKDIR /app
 # DATA_DIR holds the engine's memory and the lock that says which server owns the engine. It must be
 # a volume shared by the old and the new version, or an update would start from nothing.
