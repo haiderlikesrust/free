@@ -1,0 +1,86 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 120 9% 5%;
+    --foreground: 90 24% 94%;
+    --card: 120 8% 8%;
+    --card-foreground: 90 24% 94%;
+    --popover: 120 8% 9%;
+    --popover-foreground: 90 24% 94%;
+    --primary: 81 85% 69%;
+    --primary-foreground: 110 16% 7%;
+    --secondary: 120 6% 13%;
+    --secondary-foreground: 90 24% 94%;
+    --muted: 120 5% 13%;
+    --muted-foreground: 110 7% 63%;
+    --accent: 120 7% 15%;
+    --accent-foreground: 81 85% 69%;
+    --destructive: 7 72% 65%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 115 7% 17%;
+    --input: 115 7% 20%;
+    --ring: 81 85% 69%;
+    --radius: 0.75rem;
+  }
+
+  * {
+    @apply border-border;
+    box-sizing: border-box;
+  }
+
+  html {
+    background: #0c0f0d;
+    color-scheme: dark;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    margin: 0;
+    min-width: 320px;
+    min-height: 100dvh;
+    font-family: 'Space Grotesk Variable', 'Segoe UI', sans-serif;
+    font-size: 15px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button, input {
+    font: inherit;
+  }
+
+  button, a, input {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid #c8f56a;
+    outline-offset: 3px;
+  }
+
+  ::selection {
+    background: #c8f56a;
+    color: #10150f;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: #0c0f0d;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #303a30;
+    border-radius: 8px;
+  }
+}

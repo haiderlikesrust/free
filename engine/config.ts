@@ -1,0 +1,132 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { Keypair, PublicKey } from '@solana/web3.js'
+import bs58 from 'bs58'
+import type { HardLimits } from '../src/types/engine.ts'
+
+const env = process.env
+
+function num(name: string, fallback: number): number {
+  const raw = env[name]
+  if (raw === undefined || raw === '') return fallback
+  const value = Number(raw)
+  if (!Number.isFinite(value)) throw new Error(`${name} must be a number, got "${raw}"`)
+  return value
+}
+
+function pubkey(name: string): PublicKey | null {
+  const raw = env[name]
+  if (!raw) return null
+  try {
+    return new PublicKey(raw)
+  } catch {
+    throw new Error(`${name} is not a valid Solana address`)
+  }
+}
+
+/**
+ * The engine wallet's key. It comes from a file the owner keeps (ENGINE_KEYPAIR_PATH), or, on a
+ * host that only has environment variables, from ENGINE_KEYPAIR: the same JSON array of 64 bytes,
+ * or the key in base58. It is never logged or sent anywhere.
+ */
+function loadKeypair(): Keypair | null {
+  const inline = env.ENGINE_KEYPAIR?.trim().replace(/^['"]|['"]$/g, '')
+  if (inline) {
+    try {
+      return Keypair.fromSecretKey(inline.startsWith('[') ? Uint8Array.from(JSON.parse(inline) as number[]) : bs58.decode(inline))
+    } catch {
+      throw new Error('ENGINE_KEYPAIR is not a valid secret key (a JSON array of 64 bytes, or base58)')
+    }
+  }
+  const path = env.ENGINE_KEYPAIR_PATH
+  if (!path) return null
+  if (!existsSync(path)) throw new Error(`ENGINE_KEYPAIR_PATH points to a file that does not exist`)
+  const bytes = JSON.parse(readFileSync(path, 'utf8')) as number[]
+  return Keypair.fromSecretKey(Uint8Array.from(bytes))
+}
+
+const keypair = loadKeypair()
+const armed = env.ARMED === 'true'
+if (armed && !keypair) throw new Error('ARMED=true needs ENGINE_KEYPAIR_PATH or ENGINE_KEYPAIR')
+
+/** Which build this is. An open page that sees a different one reloads itself. */
+function buildId(): string {
+  if (env.BUILD_ID) return env.BUILD_ID
+  try {
+    return readFileSync('build-id', 'utf8').trim() || 'dev'
+  } catch {
+    return 'dev'
+  }
+}
+
+const mint = pubkey('MINT')
+if (!mint) throw new Error('MINT is required: the pump.fun coin this engine makes the market for')
+
+export const config = {
+  mint,
+  coinName: env.COIN_NAME ?? '',
+  ticker: env.COIN_TICKER ?? '',
+  rpcUrl: env.RPC_URL ?? 'https://api.mainnet-beta.solana.com',
+  /** false: every transaction is built and simulated, none is sent. */
+  armed,
+  keypair,
+  /** The wallet the engine trades from. Without a key it is only watched. */
+  wallet: keypair?.publicKey ?? pubkey('ENGINE_WALLET'),
+  /** Receives the AI share of every fee claim. */
+  aiWallet: pubkey('AI_WALLET'),
+  /**
+   * sharing: the coin's pump.fun fee split names the engine and AI wallets (80/20, locked);
+   *          the engine only cranks the distribution.
+   * creator: the engine wallet is the coin's creator; it collects and forwards the AI share itself.
+   */
+  feeMode: (env.FEE_MODE === 'creator' ? 'creator' : 'sharing') as 'sharing' | 'creator',
+  openrouterKey: env.OPENROUTER_API_KEY ?? '',
+  model: env.ASTRA_MODEL ?? 'openai/gpt-6.3-astra',
+  /** Any OpenRouter-compatible endpoint. */
+  astraBaseUrl: (env.ASTRA_BASE_URL ?? 'https://openrouter.ai/api/v1').replace(/\/$/, ''),
+  /** USD per million tokens, used only when the API does not report a cost. */
+  priceInPerM: num('ASTRA_PRICE_IN', 8),
+  priceOutPerM: num('ASTRA_PRICE_OUT', 40),
+  port: num('PORT', 8787),
+  /** 127.0.0.1 on a desk machine; 0.0.0.0 in a container, where the proxy reaches it from outside. */
+  host: env.HOST ?? '127.0.0.1',
+  /** Where the engine's memory and its owner lock live. In production this is a volume that outlives versions. */
+  dataDir: env.DATA_DIR ?? join(import.meta.dirname, 'data'),
+  /** The built desk to serve next to the API. Empty: API only (the Vite dev server serves the desk). */
+  staticDir: env.STATIC_DIR ?? '',
+  build: buildId(),
+  pollMs: num('POLL_MS', 1000),
+  slippagePct: num('SLIPPAGE_PCT', 2),
+  priorityMicroLamports: num('PRIORITY_MICROLAMPORTS', 50_000),
+  /** Smallest pending fee worth a claim transaction. */
+  minClaimSol: num('MIN_CLAIM_SOL', 0.02),
+  claimEverySec: num('CLAIM_EVERY_SEC', 30),
+  /** Unarmed only: a notional balance so the whole loop can be rehearsed against the live market. */
+  rehearsalTankSol: num('REHEARSAL_TANK_SOL', 0),
+  /** Unarmed only: notional fee income in SOL an hour, added to the rehearsal tank every five minutes. */
+  rehearsalFeesSolPerHour: num('REHEARSAL_FEES_SOL_PER_HOUR', 0),
+}
+
+/**
+ * Read once at start. Nothing the model outputs can change these.
+ * There is no limit on how much Astra buys or burns: only the reserve stays behind.
+ */
+export const limits: HardLimits = {
+  reserveSol: num('LIMIT_RESERVE_SOL', 0.05),
+  maxSellPctOfTank: num('LIMIT_MAX_SELL_PCT', 20),
+  maxSellImpactPct: num('LIMIT_MAX_SELL_IMPACT_PCT', 2),
+  hourlySellX: num('LIMIT_HOURLY_SELL_X', 1),
+  // Not a setting to turn off: this is what keeps it from trading against itself.
+  minReversalPct: Math.max(0.5, num('LIMIT_MIN_REVERSAL_PCT', 1.5)),
+  reversalWindowSec: Math.max(60, num('LIMIT_REVERSAL_WINDOW_SEC', 300)),
+  noSellBelowCost: env.LIMIT_NO_SELL_BELOW_COST !== 'false',
+  maxTradesPerMin: num('LIMIT_MAX_TRADES_PER_MIN', 6),
+  maxStandingOrders: num('LIMIT_MAX_STANDING_ORDERS', 6),
+  minWakeSec: num('LIMIT_MIN_WAKE_SEC', 15),
+  maxWakeSec: num('LIMIT_MAX_WAKE_SEC', 900),
+  aiDailyBudgetUsd: num('LIMIT_AI_DAILY_USD', 10),
+  aiSharePct: 20,
+  crashPausePct: num('STOP_CRASH_PCT', 35),
+  crashPauseSec: num('STOP_CRASH_PAUSE_SEC', 900),
+  dailyLossPct: num('STOP_DAILY_LOSS_PCT', 25),
+}
