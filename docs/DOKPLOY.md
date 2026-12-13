@@ -78,7 +78,7 @@ The new container's log shows `[coordinator] standby: waiting for the running se
 
 Do these yourself; keys go into Dokploy's Environment tab and nowhere else.
 
-1. Set `RPC_URL` to a paid RPC, `OPENROUTER_API_KEY` and `ENGINE_KEYPAIR` (the secret key of the coin's dev wallet), then redeploy. Read the thought log on the desk while it is still unarmed.
+1. Set `RPC_URL` to a paid RPC, `OPENROUTER_API_KEY` and `PRIVATE_KEY` (the private key of the coin's dev wallet), then redeploy. Read the thought log on the desk while it is still unarmed.
 2. That one wallet claims the creator fees, trades with 80% of them and keeps 20% aside for the AI ([SETUP.md](../SETUP.md), Going live). It needs a little SOL for network fees.
 3. Set `MINT`, `COIN_TICKER` and `COIN_NAME` to your coin.
 4. Set `ARMED=true` and redeploy. The desk chip turns from "Unarmed" to "Live".

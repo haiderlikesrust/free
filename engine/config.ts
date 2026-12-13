@@ -28,17 +28,18 @@ function pubkey(name: string): PublicKey | null {
 }
 
 /**
- * The engine wallet's key. It comes from a file the owner keeps (ENGINE_KEYPAIR_PATH), or, on a
- * host that only has environment variables, from ENGINE_KEYPAIR: the same JSON array of 64 bytes,
- * or the key in base58. It is never logged or sent anywhere.
+ * The wallet's private key, from PRIVATE_KEY: the base58 string a wallet app exports, or a JSON
+ * array of bytes. (ENGINE_KEYPAIR is an older name for the same setting, and ENGINE_KEYPAIR_PATH
+ * reads it from a solana-keygen file instead.) It is never logged or sent anywhere.
  */
 function loadKeypair(): Keypair | null {
-  const inline = env.ENGINE_KEYPAIR?.trim().replace(/^['"]|['"]$/g, '')
+  const inline = (env.PRIVATE_KEY ?? env.ENGINE_KEYPAIR)?.trim().replace(/^['"]|['"]$/g, '')
   if (inline) {
     try {
-      return Keypair.fromSecretKey(inline.startsWith('[') ? Uint8Array.from(JSON.parse(inline) as number[]) : bs58.decode(inline))
+      const bytes = inline.startsWith('[') ? Uint8Array.from(JSON.parse(inline) as number[]) : bs58.decode(inline)
+      return bytes.length === 32 ? Keypair.fromSeed(bytes) : Keypair.fromSecretKey(bytes)
     } catch {
-      throw new Error('ENGINE_KEYPAIR is not a valid secret key (a JSON array of 64 bytes, or base58)')
+      throw new Error('PRIVATE_KEY is not a valid private key (the base58 string your wallet exports, or a JSON array of bytes)')
     }
   }
   const path = env.ENGINE_KEYPAIR_PATH
@@ -50,7 +51,7 @@ function loadKeypair(): Keypair | null {
 
 const keypair = loadKeypair()
 const armed = env.ARMED === 'true'
-if (armed && !keypair) throw new Error('ARMED=true needs ENGINE_KEYPAIR_PATH or ENGINE_KEYPAIR')
+if (armed && !keypair) throw new Error('ARMED=true needs PRIVATE_KEY')
 
 /** Which build this is. An open page that sees a different one reloads itself. */
 function buildId(): string {

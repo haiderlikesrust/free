@@ -23,8 +23,8 @@ Without `OPENROUTER_API_KEY` the engine runs a fixed fallback policy ("Safe mode
 
 Do these yourself. Keys never go into chat, the repo, or any file that is committed.
 
-1. **The wallet.** One wallet does everything: the coin's dev (creator) wallet. Put its secret key
-   in `ENGINE_KEYPAIR` in `.env` (a JSON array of 64 bytes, or base58). Only the coin's creator
+1. **The wallet.** One wallet does everything: the coin's dev (creator) wallet. Put its private key
+   in `PRIVATE_KEY` in `.env`, as your wallet app exports it. Only the coin's creator
    can claim its creator fees, so this must be the wallet that launched the coin.
 2. **What the engine does with it.** It claims the creator fees into that wallet. 80% of every
    claim is the tank. 20% is the AI reserve: it stays in the same wallet, set aside in the books,
