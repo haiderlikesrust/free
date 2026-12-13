@@ -4,7 +4,10 @@ import { Keypair, PublicKey } from '@solana/web3.js'
 import bs58 from 'bs58'
 import type { HardLimits } from '../src/types/engine.ts'
 
-const env = process.env
+/** A setting left blank (`RPC_URL=`) counts as not set, so a pasted template keeps the defaults. */
+const env: Record<string, string | undefined> = Object.fromEntries(
+  Object.entries(process.env).filter(([, value]) => value !== undefined && value.trim() !== ''),
+)
 
 function num(name: string, fallback: number): number {
   const raw = env[name]
