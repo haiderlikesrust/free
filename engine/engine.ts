@@ -168,6 +168,7 @@ export class Engine {
 
   async start(): Promise<void> {
     const fresh = !this.load()
+    this.loadMarket()
     if (this.o.armed) {
       if (fresh) {
         // First run with this wallet: whatever it already holds is the starting tank, not a profit.
@@ -311,7 +312,8 @@ export class Engine {
       this.emit({ type: 'bar', bar: last })
       return
     }
-    const open = last ? last.c : price
+    // After a long pause (a restart) the new bar opens at the current price, not at a stale close.
+    const open = last && second - last.t <= 60_000 ? last.c : price
     const bar: Bar = { t: second, o: open, h: Math.max(open, price), l: Math.min(open, price), c: price, v: 0, ev: 0 }
     this.bars.push(bar)
     if (this.bars.length > KEEP.bars) this.bars.splice(0, this.bars.length - KEEP.bars)
@@ -1341,8 +1343,30 @@ export class Engine {
         lossStopDate: this.lossStopDate,
         safeMode: this.safeMode,
       }))
+      // What the market did, kept apart from the books: the chart and the trade list carry on after a restart.
+      writeFileSync(this.marketFile, JSON.stringify({ mint: this.o.mint, savedAt: Date.now(), bars: this.bars, trades: this.trades }))
     } catch (error) {
       console.error('[engine] could not save state:', error instanceof Error ? error.message : error)
+    }
+  }
+
+  private get marketFile(): string {
+    return this.o.stateFile.replace(/\.json$/, '') + '.market.json'
+  }
+
+  /** Price bars and trades seen before the restart. Anything older than the chart keeps is dropped. */
+  private loadMarket(): void {
+    if (!existsSync(this.marketFile)) return
+    try {
+      const saved = JSON.parse(readFileSync(this.marketFile, 'utf8'))
+      if (saved.mint !== this.o.mint) return
+      const from = Date.now() - KEEP.bars * 1000
+      const bars = ((saved.bars ?? []) as Bar[]).filter((b) => b.t >= from && b.t <= Date.now() && b.c > 0)
+      const trades = ((saved.trades ?? []) as MarketTrade[]).filter((t) => t.t >= from)
+      this.bars = bars.slice(-KEEP.bars)
+      this.trades = trades.slice(-KEEP.trades)
+    } catch (error) {
+      console.error('[engine] could not read saved market history:', error instanceof Error ? error.message : error)
     }
   }
 
