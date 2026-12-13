@@ -208,7 +208,7 @@ function Limits({ limits, stats, rejections }: { limits: HardLimits; stats: Stat
         <li>It cannot trade against itself: the opposite trade needs the price to move {limits.minReversalPct}% first.</li>
         <li>Selling stays limited: one sell is at most {limits.maxSellPctOfTank}% of the tank and moves the price at most {limits.maxSellImpactPct}%.</li>
         {limits.noSellBelowCost && <li>It never sells below its own average cost.</li>}
-        <li>{limits.aiSharePct}% of every fee claim pays for the AI. The other {100 - limits.aiSharePct}% is the tank.</li>
+        <li>{limits.aiSharePct}% of every fee claim {stats.oneWallet ? 'is set aside to pay' : 'pays'} for the AI. The other {100 - limits.aiSharePct}% is the tank.</li>
       </ul>
       <div className="stops">
         <span className="label">Safety stops {stops.length === 0 && <em>all clear</em>}</span>
@@ -389,7 +389,7 @@ export default function Desk() {
       <LiveChart bars={state.bars} actions={state.actions} scale={stats.supply * k} solUsd={k} />
 
       <section className="tiles">
-        <Tile label="Creator fees claimed" value={usd(stats.feesClaimedSol * k)} detail={`${usd(stats.pendingFeesSol * k)} waiting · ${usd(stats.feesToAiSol * k)} paid to the AI wallet`} />
+        <Tile label="Creator fees claimed" value={usd(stats.feesClaimedSol * k)} detail={`${usd(stats.pendingFeesSol * k)} waiting · ${usd(stats.feesToAiSol * k)} ${stats.oneWallet ? 'set aside for the AI' : 'paid to the AI wallet'}`} />
         <Tile label="Tank" value={usd(stats.tankValueSol * k)} detail={`${usd((stats.spendableSol ?? 0) * k)} to spend · ${stats.inventoryPct.toFixed(0)}% in ${unit} (${compact(stats.tankTokens)})`} bar={stats.inventoryPct} />
         <Tile label="Burned" value={`${stats.burnedPct.toFixed(stats.burnedPct < 1 ? 4 : 2)}%`} detail={`${compact(stats.burnedTokens)} ${unit} gone for good`} tone="burn" />
         <Tile label="Astra’s bill" value={usd(stats.aiSpendUsd)} detail={`${stats.aiCalls} thought${stats.aiCalls === 1 ? '' : 's'} · ${usd(stats.aiSpendTodayUsd)} of ${usd(limits.aiDailyBudgetUsd)} today`} bar={limits.aiDailyBudgetUsd > 0 ? (stats.aiSpendTodayUsd / limits.aiDailyBudgetUsd) * 100 : 0} />
@@ -408,7 +408,9 @@ export default function Desk() {
       <Thoughts thoughts={state.thoughts} now={stats.t} />
 
       <footer className="foot">
-        <span className="num">Engine wallet {state.wallets.engine ? shortAddress(state.wallets.engine) : 'not set'} · AI wallet {state.wallets.ai ? shortAddress(state.wallets.ai) : 'not set'} · SOL {k ? usd(k) : '—'}</span>
+        <span className="num">{stats.oneWallet
+          ? `Wallet ${state.wallets.engine ? shortAddress(state.wallets.engine) : 'not set'} · AI reserve ${usd((stats.aiReserveSol ?? 0) * k)}`
+          : `Engine wallet ${state.wallets.engine ? shortAddress(state.wallets.engine) : 'not set'} · AI wallet ${state.wallets.ai ? shortAddress(state.wallets.ai) : 'not set'}`} · SOL {k ? usd(k) : '—'}</span>
         <span>{BRAND.name} trades with the coin’s own creator fees. Its trades are automated market making, not demand from buyers. Not financial advice.</span>
       </footer>
     </div>

@@ -6,7 +6,7 @@ is one JSON file in a volume.
 
 | Dokploy piece | What it is | Holds |
 |---|---|---|
-| **Application** `freewill` | This repository, built from the `Dockerfile` and run as a Docker Swarm service. Traefik sends `freewill.help` to it on port 3000. | The wallet key and the OpenRouter key, at runtime only |
+| **Application** `freewill` | This repository, built from the `Dockerfile` and run as a Docker Swarm service. Traefik sends `freewill.help` to it on port 3000. | The dev wallet's key and the OpenRouter key, at runtime only |
 | **Volume** `freewill-data` at `/app/data` | The engine's memory and the lock that says which server owns the engine | Strategies, reflexes, thoughts, totals |
 | **Volume** `freewill-static` at `/app/dist/assets` | Scripts, styles and fonts of this build and earlier ones | Nothing private |
 
@@ -76,13 +76,13 @@ The new container's log shows `[coordinator] standby: waiting for the running se
 
 Do these yourself; keys go into Dokploy's Environment tab and nowhere else.
 
-1. Set `RPC_URL` to a paid RPC, `OPENROUTER_API_KEY`, `AI_WALLET`, `FEE_MODE` and `ENGINE_KEYPAIR` (the engine wallet's secret key), then redeploy. Read the thought log on the desk while it is still unarmed.
-2. Set the coin's fee split on pump.fun, or use `FEE_MODE=creator` ([SETUP.md](../SETUP.md), Going live).
-3. Send the engine wallet a little SOL for network fees.
+1. Set `RPC_URL` to a paid RPC, `OPENROUTER_API_KEY` and `ENGINE_KEYPAIR` (the secret key of the coin's dev wallet), then redeploy. Read the thought log on the desk while it is still unarmed.
+2. That one wallet claims the creator fees, trades with 80% of them and keeps 20% aside for the AI ([SETUP.md](../SETUP.md), Going live). It needs a little SOL for network fees.
+3. Set `MINT`, `COIN_TICKER` and `COIN_NAME` to your coin.
 4. Set `ARMED=true` and redeploy. The desk chip turns from "Unarmed" to "Live".
 
-The budget is open: whatever is in the engine wallet above `LIMIT_RESERVE_SOL` can be spent in one buy.
-Keep there only what Astra may spend.
+The budget is open: whatever is in that wallet, above the AI reserve and `LIMIT_RESERVE_SOL`, can be spent in one buy, and tokens it holds can be sold or burned.
+Keep there only what Astra may use.
 
 ## Rules that keep updates seamless
 

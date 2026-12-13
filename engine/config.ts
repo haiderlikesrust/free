@@ -75,14 +75,18 @@ export const config = {
   keypair,
   /** The wallet the engine trades from. Without a key it is only watched. */
   wallet: keypair?.publicKey ?? pubkey('ENGINE_WALLET'),
-  /** Receives the AI share of every fee claim. */
-  aiWallet: pubkey('AI_WALLET'),
   /**
-   * sharing: the coin's pump.fun fee split names the engine and AI wallets (80/20, locked);
-   *          the engine only cranks the distribution.
-   * creator: the engine wallet is the coin's creator; it collects and forwards the AI share itself.
+   * Where the AI share of every fee claim goes. Left out, it is the engine wallet itself: one
+   * wallet, and the share is set aside inside it instead of being sent anywhere.
    */
-  feeMode: (env.FEE_MODE === 'creator' ? 'creator' : 'sharing') as 'sharing' | 'creator',
+  aiWallet: pubkey('AI_WALLET') ?? keypair?.publicKey ?? pubkey('ENGINE_WALLET'),
+  /**
+   * creator (default): the engine wallet is the coin's creator (the dev wallet) and claims the
+   *          creator fees itself. With a separate AI_WALLET it forwards the AI share in the claim.
+   * sharing: the coin has a fee split set on pump.fun that names the engine and AI wallets
+   *          (80/20, locked); the engine only triggers the payout.
+   */
+  feeMode: (env.FEE_MODE === 'sharing' ? 'sharing' : 'creator') as 'sharing' | 'creator',
   openrouterKey: env.OPENROUTER_API_KEY ?? '',
   model: env.ASTRA_MODEL ?? 'openai/gpt-6.3-astra',
   /** Any OpenRouter-compatible endpoint. */

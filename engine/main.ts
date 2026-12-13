@@ -95,6 +95,11 @@ try {
   if (!stopping) {
     server.setState('starting')
     await ready
+    const wallet = config.wallet?.toBase58() ?? ''
+    console.log(`[engine] ${market.oneWallet ? 'one wallet: the AI share of the fees is set aside in it' : 'the AI share of the fees goes to a second wallet'}`)
+    if (config.feeMode === 'creator' && wallet && market.coinCreator && market.coinCreator !== wallet) {
+      console.error(`[engine] WARNING: this wallet is not the coin's creator (${market.coinCreator}). It cannot claim the coin's creator fees.`)
+    }
     console.log(`[engine] trading in the ${market.venue === 'pool' ? 'PumpSwap pool' : 'bonding curve'}, price ${market.price.toExponential(4)} SOL, market cap ${market.mcapSol.toFixed(1)} SOL`)
     // The saved state is read here, after the previous owner has written its last word.
     await engine.start()

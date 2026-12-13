@@ -62,6 +62,8 @@ const AI_BURST = 0.15
 const MISSES_TO_SAFE_MODE = 4
 const TX_FAILS_TO_PAUSE = 3
 const TX_PAUSE_MS = 300_000
+/** A gap between wallet and books larger than this is a transfer from outside, not network fees. */
+const OUTSIDE_TRANSFER_SOL = 0.005
 const HOLDERS_EVERY_MS = 300_000
 /** The crash stop looks at the fall from the highest price in this window. */
 const CRASH_WINDOW_SEC = 600
@@ -78,6 +80,12 @@ export class Engine {
   private tank = { sol: 0, tokens: 0 }
   private avgCost = 0
   private contributed = 0
+  /** One wallet only: SOL in the wallet that is the AI's share of the fees. The tank cannot spend it. */
+  private aiReserve = 0
+  /** Own transactions being sent right now. The wallet is not compared with the books meanwhile. */
+  private inFlight = 0
+  /** A gap between wallet and books seen once; booked as an outside transfer if seen again. */
+  private pendingGap: number | null = null
   private stance = 'Waking up'
   private style = ''
   private pendingFees = 0
@@ -159,9 +167,17 @@ export class Engine {
   // ---- lifecycle ------------------------------------------------------------
 
   async start(): Promise<void> {
-    this.load()
+    const fresh = !this.load()
     if (this.o.armed) {
-      await this.refreshBalances()
+      if (fresh) {
+        // First run with this wallet: whatever it already holds is the starting tank, not a profit.
+        this.tank = await this.market.balances()
+        this.lastBalanceAt = Date.now()
+        this.contributed = this.tankValue
+        if (this.tank.tokens > 0) this.avgCost = this.market.price
+      } else {
+        await this.refreshBalances()
+      }
     } else if (this.contributed === 0 && this.o.rehearsalTankSol > 0) {
       this.tank.sol = this.o.rehearsalTankSol
       this.contributed = this.o.rehearsalTankSol
@@ -215,7 +231,7 @@ export class Engine {
       }
       this.touchBar(now)
 
-      if (this.o.armed && now - this.lastBalanceAt > 5000) await this.refreshBalances()
+      if (this.o.armed && this.inFlight === 0 && now - this.lastBalanceAt > 5000) await this.refreshBalances()
       if (now - this.lastClaimCheckAt > this.o.claimEverySec * 1000) {
         this.lastClaimCheckAt = now
         void this.checkFees()
@@ -237,9 +253,42 @@ export class Engine {
     }
   }
 
+  /**
+   * Reads the wallet and squares it with the books. The tank is the wallet minus the AI reserve.
+   * A small gap is network fees. A larger one is SOL that moved without the engine: the owner
+   * topping the wallet up, or taking SOL out to pay for the AI. It is booked only when two readings
+   * in a row agree, so a lagging RPC node is never mistaken for a transfer.
+   */
   private async refreshBalances(): Promise<void> {
     this.lastBalanceAt = Date.now()
-    this.tank = await this.market.balances()
+    const wallet = await this.market.balances()
+    this.tank.tokens = wallet.tokens
+    const gap = wallet.sol - (this.tank.sol + this.aiReserve)
+    if (Math.abs(gap) < OUTSIDE_TRANSFER_SOL) {
+      this.tank.sol = Math.max(0, wallet.sol - this.aiReserve)
+      this.pendingGap = null
+      return
+    }
+    if (this.inFlight > 0) {
+      this.pendingGap = null
+      return
+    }
+    if (this.pendingGap === null || Math.abs(this.pendingGap - gap) > OUTSIDE_TRANSFER_SOL) {
+      this.pendingGap = gap
+      return
+    }
+    this.pendingGap = null
+    if (gap > 0) {
+      this.contributed += gap
+      console.log(`[engine] ${round(gap, 4)} SOL arrived in the wallet from outside: added to the tank`)
+    } else {
+      // SOL taken out comes off the AI reserve first: that is what the reserve is for.
+      const fromReserve = Math.min(this.aiReserve, -gap)
+      this.aiReserve -= fromReserve
+      this.contributed -= -gap - fromReserve
+      console.log(`[engine] ${round(-gap, 4)} SOL left the wallet from outside: ${round(fromReserve, 4)} off the AI reserve, the rest off the tank`)
+    }
+    this.tank.sol = Math.max(0, wallet.sol - this.aiReserve)
   }
 
   private async refreshHolders(now: number): Promise<void> {
@@ -519,17 +568,24 @@ export class Engine {
       const pending = this.pendingFees
       this.queue = this.queue.then(async () => {
         if (this.stopped) return
-        const claimed = await this.market.claimFees(pending)
-        if (!claimed) return
-        this.pendingFees = 0
-        this.totals.feesClaimed += claimed.engineSol + claimed.aiSol
-        this.totals.feesToEngine += claimed.engineSol
-        this.totals.feesToAi += claimed.aiSol
-        this.contributed += claimed.engineSol
-        await this.refreshBalances()
-        this.recordAction('claim', 'system', claimed.engineSol + claimed.aiSol, 0,
-          `Claimed ${round(claimed.engineSol + claimed.aiSol, 3)} SOL of creator fees: ${round(claimed.engineSol, 3)} to the tank, ${round(claimed.aiSol, 3)} to the AI wallet.`,
-          claimed.sig)
+        this.inFlight += 1
+        try {
+          const claimed = await this.market.claimFees(pending)
+          if (!claimed) return
+          this.pendingFees = 0
+          this.totals.feesClaimed += claimed.engineSol + claimed.aiSol
+          this.totals.feesToEngine += claimed.engineSol
+          this.totals.feesToAi += claimed.aiSol
+          this.contributed += claimed.engineSol
+          this.tank.sol += claimed.engineSol
+          if (this.market.oneWallet) this.aiReserve += claimed.aiSol
+          await this.refreshBalances()
+          this.recordAction('claim', 'system', claimed.engineSol + claimed.aiSol, 0,
+            `Claimed ${round(claimed.engineSol + claimed.aiSol, 3)} SOL of creator fees: ${round(claimed.engineSol, 3)} to the tank, ${round(claimed.aiSol, 3)} ${this.market.oneWallet ? 'set aside for the AI' : 'to the AI wallet'}.`,
+            claimed.sig)
+        } finally {
+          this.inFlight -= 1
+        }
       }).catch((error) => this.reject('system', 'claim creator fees', 'Transaction failed', error instanceof Error ? error.message : String(error)))
     } catch (error) {
       console.error('[engine] fee check failed:', error instanceof Error ? error.message : error)
@@ -552,6 +608,7 @@ export class Engine {
     this.totals.feesClaimed += total
     this.totals.feesToEngine += total - toAi
     this.totals.feesToAi += toAi
+    if (this.market.oneWallet) this.aiReserve += toAi
     this.recordAction('claim', 'system', total, 0, `Rehearsal: ${round(total, 3)} SOL of notional creator fees, ${round(total - toAi, 3)} to the tank. Nothing was claimed on chain.`, '')
   }
 
@@ -669,7 +726,14 @@ export class Engine {
 
   private enqueue(intent: Intent): void {
     if (this.stopped) return
-    this.queue = this.queue.then(() => this.execute(intent)).catch((error) => {
+    this.queue = this.queue.then(async () => {
+      this.inFlight += 1
+      try {
+        await this.execute(intent)
+      } finally {
+        this.inFlight -= 1
+      }
+    }).catch((error) => {
       this.reject(intent.source, describe(intent), 'Transaction failed', error instanceof Error ? error.message : String(error))
       this.txFailures += 1
       if (this.txFailures >= TX_FAILS_TO_PAUSE) {
@@ -1204,6 +1268,8 @@ export class Engine {
       feesClaimedSol: this.totals.feesClaimed,
       feesToEngineSol: this.totals.feesToEngine,
       feesToAiSol: this.totals.feesToAi,
+      aiReserveSol: this.aiReserve,
+      oneWallet: this.market.oneWallet,
       burnedTokens: this.totals.burnedTokens,
       burnedPct: this.burnedPct(),
       engineVolumeSol: this.totals.engineVolume,
@@ -1256,6 +1322,7 @@ export class Engine {
         tank: this.tank,
         avgCost: this.avgCost,
         contributed: this.contributed,
+        aiReserve: this.aiReserve,
         stance: this.stance,
         style: this.style,
         funded: this.funded,
@@ -1279,20 +1346,23 @@ export class Engine {
     }
   }
 
-  private load(): void {
-    if (!existsSync(this.o.stateFile)) return
+  /** True when a saved state for this coin and mode was read. */
+  private load(): boolean {
+    if (!existsSync(this.o.stateFile)) return false
     try {
       const saved = JSON.parse(readFileSync(this.o.stateFile, 'utf8'))
-      if (saved.mint !== this.o.mint || saved.armed !== this.o.armed) return
+      if (saved.mint !== this.o.mint || saved.armed !== this.o.armed) return false
       // Reflexes saved before sizes were measured against spendable SOL and held tokens.
       type Old = Partial<StandingOrder> & { sizePctTank?: number }
       const order = (o: Old): StrategyOrder => ({
         when: o.when ?? 'drop', pct: o.pct ?? 0, sol: o.sol ?? 0, windowSec: o.windowSec ?? 30, do: o.do ?? 'buy',
         sizePct: o.sizePct ?? o.sizePctTank ?? 5, cooldownSec: o.cooldownSec ?? 60, why: o.why ?? '',
       })
-      if (!this.o.armed) this.tank = saved.tank ?? this.tank
+      // Armed too: the saved tank is the books the wallet is squared with on the first reading.
+      this.tank = saved.tank ?? this.tank
       this.avgCost = saved.avgCost ?? 0
       this.contributed = saved.contributed ?? 0
+      this.aiReserve = saved.aiReserve ?? 0
       this.stance = saved.stance ?? this.stance
       this.style = saved.style ?? ''
       this.funded = saved.funded ?? false
@@ -1316,8 +1386,10 @@ export class Engine {
         const fromStrategies = this.strategies.reduce((sum, s) => sum + (s.burnedSol ?? 0), 0)
         this.totals.burnedSol = Math.max(fromActions, fromStrategies)
       }
+      return true
     } catch (error) {
       console.error('[engine] could not read saved state:', error instanceof Error ? error.message : error)
+      return false
     }
   }
 

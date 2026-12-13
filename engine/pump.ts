@@ -460,10 +460,21 @@ export class PumpMarket {
     return result?.sig ?? ''
   }
 
+  /** True when the AI share stays in the engine wallet: there is no second wallet to pay. */
+  get oneWallet(): boolean {
+    return !this.o.aiWallet || (this.o.wallet !== null && this.o.aiWallet.equals(this.o.wallet))
+  }
+
+  /** The coin's creator, as read from the chain. Creator fees can only be claimed by this wallet. */
+  get coinCreator(): string {
+    return this.creator?.toBase58() ?? ''
+  }
+
   /**
-   * Claims the coin's creator fees. Returns what reached the engine and what went to the AI wallet.
-   * In sharing mode pump.fun pays both wallets by the coin's locked split; in creator mode the
-   * engine collects everything and forwards the AI share in the same transaction.
+   * Claims the coin's creator fees. Returns the tank's part and the AI's part.
+   * With one wallet everything arrives in it and the AI part is only set aside in the books.
+   * With a separate AI wallet: in creator mode the engine collects everything and forwards the AI
+   * share in the same transaction; in sharing mode pump.fun pays both wallets by the coin's split.
    */
   async claimFees(pendingSol: number): Promise<{ engineSol: number; aiSol: number; sig: string } | null> {
     const user = this.o.wallet
@@ -474,18 +485,21 @@ export class PumpMarket {
       const built = await this.pump.buildDistributeCreatorFeesInstructions(this.o.mint, { payer: user })
       instructions = built.instructions
     } else {
-      if (!this.o.aiWallet) throw new Error('AI_WALLET is required in creator fee mode')
-      instructions = [
-        ...(await this.pump.collectCoinCreatorFeeInstructions(user)),
-        SystemProgram.transfer({
+      instructions = await this.pump.collectCoinCreatorFeeInstructions(user)
+      if (!this.oneWallet && this.o.aiWallet) {
+        instructions.push(SystemProgram.transfer({
           fromPubkey: user,
           toPubkey: this.o.aiWallet,
           lamports: Math.floor(pendingSol * aiShare * LAMPORTS_PER_SOL),
-        }),
-      ]
+        }))
+      }
     }
     const result = await this.submit(instructions)
     if (!result) return null
+    if (this.oneWallet) {
+      const arrived = Math.max(0, result.dSol)
+      return { engineSol: arrived * (1 - aiShare), aiSol: arrived * aiShare, sig: result.sig }
+    }
     const engineSol = Math.max(0, result.dSol)
     const aiSol = this.o.feeMode === 'sharing' ? (engineSol * aiShare) / (1 - aiShare) : pendingSol * aiShare
     return { engineSol, aiSol, sig: result.sig }

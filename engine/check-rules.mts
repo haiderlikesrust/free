@@ -31,13 +31,23 @@ class FakeMarket {
   quoteSell(tokens: number) { const gross = (this.solReserve * tokens) / (this.tokenReserve + tokens); return { sol: gross * 0.99, impactPct: (1 - (this.solReserve - gross) / (this.tokenReserve + tokens) / this.price) * 100 } }
   maxBuyForImpact(pct: number) { return (this.solReserve * (Math.sqrt(1 + pct / 100) - 1)) / 0.99 }
   maxSellForImpact(pct: number) { return this.tokenReserve * (1 / Math.sqrt(1 - pct / 100) - 1) }
-  async balances() { return { sol: 0, tokens: 0 } }
-  async pendingFees() { return 0 }
+  oneWallet = false
+  coinCreator = ''
+  wallet = { sol: 0, tokens: 0 }
+  fees = 0
+  async balances() { return { ...this.wallet } }
+  async pendingFees() { return this.fees }
   async holders() { return null }
   async buy(sol: number) { if (this.failBuys) throw new Error('simulated send failure'); const q = this.quoteBuy(sol); return { sol, tokens: q.tokens, price: sol / q.tokens, sig: '' } }
   async sell(tokens: number) { const q = this.quoteSell(tokens); return { sol: q.sol, tokens, price: q.sol / tokens, sig: '' } }
   async burn() { return '' }
-  async claimFees() { return null }
+  async claimFees() {
+    if (!this.fees) return null
+    const total = this.fees
+    this.fees = 0
+    this.wallet.sol += total
+    return { engineSol: total * 0.8, aiSol: total * 0.2, sig: '' }
+  }
 }
 
 const LIMITS: HardLimits = {
@@ -48,7 +58,7 @@ const LIMITS: HardLimits = {
 const decide = (d: Partial<Decision>): Decision => ({ stance: 'Test', style: 'test', thinking: 't', actions: [], standing_orders: [], reuse_saved: false, wake_on_move_pct: 25, next_wake_sec: 1, note_to_self: '', textIssues: [], ...d })
 
 /** The brain answers with whatever the test queued; with nothing queued it keeps the running strategy as saved. */
-function make(name: string) {
+function make(name: string, o: { armed?: boolean; claimEverySec?: number } = {}) {
   const market = new FakeMarket()
   const queue: Decision[] = []
   const briefings: Briefing[] = []
@@ -65,8 +75,8 @@ function make(name: string) {
     return { decision: d, source: 'astra' as const, costUsd: 0.001, latencyMs: 1 }
   } }
   t.engine = new Engine(market as never, brain as never, { usd: 100, change1hPct: null, change24hPct: null } as never, LIMITS, {
-    armed: false, coinName: 'T', ticker: 'T', mint: name, model: 'test', walletAddress: '', aiWalletAddress: '', rehearsalTankSol: 5, rehearsalFeesSolPerHour: 0,
-    minClaimSol: 1, claimEverySec: 3600, pollMs: 25, stateFile: `${DIR}/${name}.json`,
+    armed: o.armed ?? false, coinName: 'T', ticker: 'T', mint: name, model: 'test', walletAddress: '', aiWalletAddress: '', rehearsalTankSol: 5, rehearsalFeesSolPerHour: 0,
+    minClaimSol: 1, claimEverySec: o.claimEverySec ?? 3600, pollMs: 25, stateFile: `${DIR}/${name}.json`,
   })
   return t
 }
@@ -255,9 +265,35 @@ async function handOver() {
   nextLock.release()
 }
 
+/** One wallet: the AI's share of the fees stays in it, set aside; SOL the owner takes out is not a trading loss. */
+async function oneWallet() {
+  const m = make('one-wallet', { armed: true, claimEverySec: 0.1 })
+  m.market.oneWallet = true
+  m.market.wallet = { sol: 2, tokens: 0 }
+  await m.engine.start()
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.002
+  let s = m.snap().stats
+  check('one wallet: what the wallet holds at the start is the tank, not a profit', near(s.tankSol, 2) && near(s.pnlSol, 0), `tank ${s.tankSol} pnl ${s.pnlSol}`)
+
+  m.market.fees = 1
+  await until(() => near(m.snap().stats.aiReserveSol ?? 0, 0.2))
+  s = m.snap().stats
+  check('one wallet: 20% of a claim is set aside for the AI and the tank cannot spend it', near(s.aiReserveSol ?? 0, 0.2) && near(s.tankSol, 2.8) && near(s.feesToAiSol, 0.2) && s.oneWallet === true, `reserve ${s.aiReserveSol} tank ${s.tankSol}`)
+
+  m.market.wallet.sol -= 0.15
+  await until(() => near(m.snap().stats.aiReserveSol ?? 0, 0.05), 20_000)
+  s = m.snap().stats
+  check('one wallet: SOL the owner takes out comes off the AI reserve first', near(s.aiReserveSol ?? 0, 0.05) && near(s.tankSol, 2.8) && near(s.pnlSol, 0), `reserve ${s.aiReserveSol} tank ${s.tankSol} pnl ${s.pnlSol}`)
+
+  m.market.wallet.sol -= 0.5
+  await until(() => near(m.snap().stats.tankSol, 2.35), 20_000)
+  s = m.snap().stats
+  check('one wallet: taking out more than the reserve shrinks the tank without counting as a trading loss', near(s.aiReserveSol ?? 0, 0) && near(s.tankSol, 2.35) && near(s.pnlSol, 0) && s.stops.length === 0, `reserve ${s.aiReserveSol} tank ${s.tankSol} pnl ${s.pnlSol}`)
+}
+
 const quiet = console.error
 console.error = () => {}
-await Promise.all([lossStop(), crashStop(), failures(), missed(), reflexes(), stale(), handOver()])
+await Promise.all([lossStop(), crashStop(), failures(), missed(), reflexes(), stale(), handOver(), oneWallet()])
 console.error = quiet
 let bad = 0
 for (const [name, ok, detail] of results) { if (!ok) bad += 1; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : `\n      ${detail}`}`) }

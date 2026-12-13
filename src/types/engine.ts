@@ -208,6 +208,10 @@ export interface Stats {
   feesClaimedSol: number
   feesToEngineSol: number
   feesToAiSol: number
+  /** One wallet: SOL in it that is the AI's share and not the tank's. */
+  aiReserveSol?: number
+  /** The AI share stays in the engine wallet instead of going to a second one. */
+  oneWallet?: boolean
   burnedTokens: number
   burnedPct: number
   engineVolumeSol: number

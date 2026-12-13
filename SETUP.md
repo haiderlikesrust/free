@@ -23,15 +23,19 @@ Without `OPENROUTER_API_KEY` the engine runs a fixed fallback policy ("Safe mode
 
 Do these yourself. Keys never go into chat, the repo, or any file that is committed.
 
-1. **Engine wallet.** Create a fresh wallet with `solana-keygen new -o <path outside this folder>`
-   and put that path in `ENGINE_KEYPAIR_PATH`. Send it a little SOL for transaction fees.
-2. **AI wallet.** Put the solcard wallet address in `AI_WALLET`. It receives 20% of every fee claim.
-3. **Fee split.** Pick one:
-   - `FEE_MODE=sharing` (recommended): on pump.fun, set the coin's creator-fee sharing to
-     engine wallet 80% (8,000 bps) and AI wallet 20% (2,000 bps). pump.fun lets you set this
-     **once** and then locks it for good, so check both addresses before you confirm.
-   - `FEE_MODE=creator`: the engine wallet is the coin's creator. It collects the fees and
-     forwards the 20% itself in the same transaction.
+1. **The wallet.** One wallet does everything: the coin's dev (creator) wallet. Put its secret key
+   in `ENGINE_KEYPAIR` in `.env` (a JSON array of 64 bytes, or base58). Only the coin's creator
+   can claim its creator fees, so this must be the wallet that launched the coin.
+2. **What the engine does with it.** It claims the creator fees into that wallet. 80% of every
+   claim is the tank. 20% is the AI reserve: it stays in the same wallet, set aside in the books,
+   and Astra cannot spend it. When you take SOL out to pay for Astra, the engine takes it off the
+   reserve first and never counts it as a trading loss. SOL you send in joins the tank.
+3. **Everything else in that wallet is the tank too.** Whatever SOL and tokens it holds when the
+   engine first goes live, including the dev's own buy, are Astra's to trade and burn. Keep there
+   only what Astra may use.
+
+   Optional: `AI_WALLET` sends the 20% to a second wallet instead. `FEE_MODE=sharing` is for a
+   coin whose creator fees are split on pump.fun between two wallets; with one wallet leave it out.
 4. **RPC.** Put a paid RPC URL in `RPC_URL`. The public one is rate limited.
 5. **Astra.** Put an OpenRouter key in `OPENROUTER_API_KEY`. `LIMIT_AI_DAILY_USD` caps the daily bill,
    and the engine spreads it across the day: 15% can be used at once, the rest unlocks evenly
