@@ -41,6 +41,8 @@ function apply(state: Snapshot, event: StreamEvent): Snapshot {
 export function useEngine() {
   const [state, setState] = useState<Snapshot | null>(null)
   const [connected, setConnected] = useState(false)
+  // True once a first attempt to reach the server has failed. Until then the page is only loading.
+  const [unreachable, setUnreachable] = useState(false)
 
   useEffect(() => {
     let stream: EventSource | null = null
@@ -62,6 +64,7 @@ export function useEngine() {
         }
         setState(snapshot)
         setConnected(true)
+        setUnreachable(false)
         stream = new EventSource('/api/stream')
         stream.onmessage = (message) => {
           const event = JSON.parse(message.data) as StreamEvent
@@ -75,6 +78,7 @@ export function useEngine() {
       } catch {
         if (stopped) return
         setConnected(false)
+        setUnreachable(true)
         retry = window.setTimeout(connect, 3000)
       }
     }
@@ -87,5 +91,5 @@ export function useEngine() {
     }
   }, [])
 
-  return { state, connected }
+  return { state, connected, unreachable, local: __BUILD_ID__ === 'dev' }
 }

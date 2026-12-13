@@ -296,7 +296,7 @@ function Thoughts({ thoughts, now }: { thoughts: Thought[]; now: number }) {
 }
 
 export default function Desk() {
-  const { state, connected } = useEngine()
+  const { state, connected, unreachable, local } = useEngine()
   const [copied, setCopied] = useState(false)
   const [scrolled, setScrolled] = useState(false)
 
@@ -318,12 +318,29 @@ export default function Desk() {
   }, [])
 
   if (!state) {
+    // Still fetching the first snapshot: only the mark, no message. A message here would flash on every visit.
+    if (!unreachable) {
+      return (
+        <div className="desk offline loading" role="status" aria-label={`Loading ${BRAND.name}`}>
+          <Logo />
+        </div>
+      )
+    }
     return (
       <div className="desk offline">
         <Logo />
-        <h1>{BRAND.name} is not running yet</h1>
-        <p>Start the engine in a terminal from the app folder. This page connects by itself.</p>
-        <code className="num">npm run engine</code>
+        {local ? (
+          <>
+            <h1>{BRAND.name} is not running yet</h1>
+            <p>Start the engine in a terminal from the app folder. This page connects by itself.</p>
+            <code className="num">npm run engine</code>
+          </>
+        ) : (
+          <>
+            <h1>{BRAND.name} is restarting</h1>
+            <p>The desk comes back by itself in a moment. Nothing to do here.</p>
+          </>
+        )}
       </div>
     )
   }

@@ -43,6 +43,8 @@ html.desk-page body {
 .desk.offline { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; }
 .desk.offline .logo { width: 56px; height: 56px; color: var(--ink); }
 .desk.offline h1 { margin-top: 10px; color: var(--ink); font-size: 26px; font-weight: 600; letter-spacing: -0.02em; }
+.desk.offline.loading .logo { animation: desk-pulse 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .desk.offline.loading .logo { animation: none; } }
 .desk.offline code { margin-top: 10px; padding: 10px 16px; border-radius: 12px; background: var(--card); box-shadow: var(--shadow); color: var(--ink); font-family: 'Geist Mono Variable', monospace; font-size: 13px; }
 
 /* ---- top ---- */
