@@ -32,7 +32,7 @@ giving up the lock (a crash, a host reboot), the next server takes it after 15 s
 
 1. **Application.**
    - In your Dokploy project, choose **Create Service → Application** and name it `freewill`.
-   - In **General**, set the provider to GitHub (`haiderlikesrust/free`, branch `main`). A Git URL with a deploy key also works.
+   - In **General**, set the provider to **Git** with `https://github.com/haiderlikesrust/free.git`, branch `main`. (The GitHub provider works too, once the Dokploy GitHub app has access to the repository.)
    - Set **Build Type** to **Dockerfile**, **Dockerfile Path** to `Dockerfile` and **Docker Context Path** to `.`.
 2. **Environment.**
    - Paste [`deploy/dokploy.env.example`](../deploy/dokploy.env.example) and fill in `MINT`, `COIN_TICKER` and `RPC_URL`.
@@ -58,9 +58,11 @@ giving up the lock (a crash, a host reboot), the next server takes it after 15 s
      ```json
      { "Test": ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"], "Interval": 5000000000, "Timeout": 3000000000, "StartPeriod": 60000000000, "Retries": 3 }
      ```
+   - **Swarm Settings → Stop Grace Period:** `30000000000` (30 s). The old server needs up to 10 s to let a transaction land, save and hand over; Swarm's default of 10 s would cut that short.
    - Durations in these fields are in nanoseconds (5000000000 = 5 s).
+   - Newer Dokploy versions show these as forms instead of JSON. The fields are the same: for the health check, add the four test commands one by one (`CMD`, `node`, `-e`, then the script), and choose **Start First** for the order in both configs.
 6. **Deploy.** Click **Deploy** and follow the build log. Then open `https://freewill.help/api/health`. It should show `"ok": true`, `"state": "active"` and `"mode": "unarmed"`.
-7. **Optional:** turn on **Autodeploy** so every push to `main` deploys the same way.
+7. **Optional:** to deploy on every push, copy the webhook URL from the **Deployments** tab into the repository's GitHub settings (Webhooks). Without it, click **Deploy** after a push.
 
 ## Check an update yourself
 
