@@ -1,38 +1,30 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Copy, Sparkles } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router'
+import { Check, CircleHelp, Copy, Sparkles } from 'lucide-react'
 import { Toaster, toast } from 'sonner'
 import '@fontsource-variable/geist'
 import '@fontsource-variable/geist-mono'
 import { useEngine } from '@/hooks/use-engine'
-import type { Bar, EngineAction, HardLimits, MarketTrade, Rejection, SafetyStop, StandingOrder, Stats, Strategy, StrategyChange, Thought } from '@/types/engine'
+import type { Bar, CoinInfo, EngineAction, HardLimits, MarketTrade, Rejection, SafetyStop, StandingOrder, Stats, Strategy } from '@/types/engine'
 import { BRAND } from './brand'
 import { LiveChart } from './LiveChart'
 import { Logo } from './Logo'
+import { CopyButton, Out } from './Bits'
+import { Mind } from './Mind'
 import { ago, clock, compact, shortAddress, sol, span, usd } from './format'
+import { CHANGE, accountUrl, pageTitle, pumpUrl, tokenUrl, txUrl, useDeskPage, useEased, useScrolled, useTick } from './shell'
 
-/** The market cap in whole dollars, easing to each new value so the digits roll. */
+/** The market cap in whole dollars: the digits roll to each new value and tint for a moment the way it moved. */
 function CapNumber({ value }: { value: number }) {
-  const [shown, setShown] = useState(0)
-  const current = useRef(0)
-  useEffect(() => {
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    let frame = 0
-    const step = () => {
-      const gap = value - current.current
-      if (still || !current.current || Math.abs(gap) <= Math.max(0.5, Math.abs(value) * 1e-6)) {
-        current.current = value
-        setShown(value)
-        return
-      }
-      current.current += gap * 0.14
-      setShown(current.current)
-      frame = requestAnimationFrame(step)
-    }
-    frame = requestAnimationFrame(step)
-    return () => cancelAnimationFrame(frame)
-  }, [value])
+  const shown = useEased(value)
+  const { tick, n } = useTick(value)
   if (!value || !shown) return <strong className="num">—</strong>
-  return <strong className="num">${shown >= 1000 ? Math.round(shown).toLocaleString('en-US') : shown.toFixed(2)}</strong>
+  return <strong key={n} className={`num ${tick}`}>${shown >= 1000 ? Math.round(shown).toLocaleString('en-US') : shown.toFixed(2)}</strong>
+}
+
+/** Dollars that glide to each new amount. */
+function Money({ value }: { value: number }) {
+  return <>{usd(useEased(value))}</>
 }
 
 /** How far the price has moved over the last five minutes, or since the engine started watching. */
@@ -76,16 +68,20 @@ function NextThought({ at, thinking, wakeMovePct, paced, funded }: { at: number;
   )
 }
 
-function Tile({ label, value, detail, tone, bar }: { label: string; value: string; detail: string; tone?: string; bar?: number }) {
+function Tile({ label, value, detail, tone, bar, barTone }: { label: string; value: React.ReactNode; detail: string; tone?: string; bar?: number; barTone?: string }) {
   return (
     <div className="tile">
       <span className="label">{label}</span>
       <strong className={`num ${tone ?? ''}`}>{value}</strong>
       <span className="detail">{detail}</span>
-      {bar !== undefined && <span className="bar" aria-hidden="true"><i style={{ width: `${Math.min(100, Math.max(0, bar))}%` }} /></span>}
+      {bar !== undefined && <span className={`bar ${barTone ?? ''}`} aria-hidden="true"><i style={{ width: `${Math.min(100, Math.max(0, bar))}%` }} /></span>}
     </div>
   )
 }
+
+/** Shares of supply the burn bar counts up to, one after the other. */
+const BURN_MARKS = [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 7.5, 10, 15, 20, 30, 50, 75, 100]
+const pctText = (pct: number) => `${pct.toFixed(pct < 0.1 ? 4 : pct < 1 ? 3 : 2)}%`
 
 const MOVE_VERB: Record<EngineAction['kind'], string> = { buy: 'bought', sell: 'sold', burn: 'burned', claim: 'claimed fees' }
 const MOVE_WHO: Record<EngineAction['source'], string> = { astra: 'Astra', order: 'Astra’s reflex', system: 'Engine' }
@@ -120,6 +116,7 @@ function Feed({ trades, actions, solUsd }: { trades: MarketTrade[]; actions: Eng
               <div className="who">
                 <b>{row.move ? `${MOVE_WHO[row.move.source]} ${MOVE_VERB[row.move.kind]}` : `Trader ${kind === 'buy' ? 'bought' : 'sold'}`}</b>
                 {row.move && <p>{row.move.why}</p>}
+                {row.move?.sig && <Out href={txUrl(row.move.sig)} className="proof">View the transaction</Out>}
               </div>
               <div className="amount">
                 <b className={`num ${row.move ? '' : kind}`}>{usd(amount * solUsd)} <small>USDC</small></b>
@@ -153,7 +150,7 @@ const DO: Record<StandingOrder['do'], (o: StandingOrder) => string> = {
 
 function Reflexes({ orders }: { orders: StandingOrder[] }) {
   return (
-    <section className="card">
+    <section className="card reflex-card">
       <header className="card-head"><h2>Reflexes</h2><span className="hint">What Astra left running between thoughts</span></header>
       {orders.length === 0 && <p className="empty">None. Astra is acting only when it thinks.</p>}
       <ul className="reflexes">
@@ -194,48 +191,47 @@ function Limits({ limits, stats, rejections }: { limits: HardLimits; stats: Stat
   if (limits.dailyLossPct > 0) armed.push(`a ${limits.dailyLossPct}% trading loss in a day stops buying to hold until the next day`)
   armed.push('stale prices or three failed transactions in a row put every move on hold')
   return (
-    <section className="card">
-      <header className="card-head"><h2>Rules</h2><span className="hint">Set in code. Astra cannot change them.</span></header>
-      <div className="open">
-        <span className="label">Open budget</span>
-        <strong className="num">{usd(stats.spendableSol * stats.solUsd)}</strong>
-        <p>Astra can spend all of it, in one buy or many, and burn every token it holds. Only {limits.reserveSol} SOL stays behind for network fees.</p>
-      </div>
-      <Meter label="Trades this minute" used={stats.tradesLastMin} cap={limits.maxTradesPerMin} text={`${stats.tradesLastMin} of ${limits.maxTradesPerMin}`} />
-      <Meter label="Sold this hour" used={stats.soldHourSol} cap={sellCap} text={`${usd(stats.soldHourSol * stats.solUsd)} of ${usd(sellCap * stats.solUsd)}`} />
-      <Meter label="AI spend today" used={stats.aiSpendTodayUsd} cap={limits.aiDailyBudgetUsd} text={`${usd(stats.aiSpendTodayUsd)} of ${usd(limits.aiDailyBudgetUsd)}`} />
-      <ul className="rules">
-        <li>It cannot trade against itself: the opposite trade needs the price to move {limits.minReversalPct}% first.</li>
-        <li>Selling stays limited: one sell is at most {limits.maxSellPctOfTank}% of the tank and moves the price at most {limits.maxSellImpactPct}%.</li>
-        {limits.noSellBelowCost && <li>It never sells below its own average cost.</li>}
-        <li>{limits.aiSharePct}% of every fee claim {stats.oneWallet ? 'is set aside to pay' : 'pays'} for the AI. The other {100 - limits.aiSharePct}% is the tank.</li>
-      </ul>
-      <div className="stops">
-        <span className="label">Safety stops {stops.length === 0 && <em>all clear</em>}</span>
-        {stops.length > 0
-          ? <ul>{stops.map((stop) => <StopRow key={stop.key} stop={stop} now={stats.t} />)}</ul>
-          : <p>They trip and lift on their own: {armed.join('; ')}.</p>}
+    <section className="card limits" aria-labelledby="rules-title">
+      <header className="card-head"><h2 id="rules-title">Rules</h2><span className="hint">Set in code. Astra cannot change them. <Link to="/how#rules">What each one means</Link></span></header>
+      <div className="limits-grid">
+        <div className="limits-col">
+          <div className="open">
+            <span className="label">Open budget</span>
+            <strong className="num">{usd(stats.spendableSol * stats.solUsd)}</strong>
+            <p>Astra can spend all of it, in one buy or many, and burn every token it holds. Only {limits.reserveSol} SOL stays behind for network fees.</p>
+          </div>
+          <Meter label="Trades this minute" used={stats.tradesLastMin} cap={limits.maxTradesPerMin} text={`${stats.tradesLastMin} of ${limits.maxTradesPerMin}`} />
+          <Meter label="Sold this hour" used={stats.soldHourSol} cap={sellCap} text={`${usd(stats.soldHourSol * stats.solUsd)} of ${usd(sellCap * stats.solUsd)}`} />
+          <Meter label="AI spend today" used={stats.aiSpendTodayUsd} cap={limits.aiDailyBudgetUsd} text={`${usd(stats.aiSpendTodayUsd)} of ${usd(limits.aiDailyBudgetUsd)}`} />
+        </div>
+        <div className="limits-col">
+          <span className="label">Always true</span>
+          <ul className="rules">
+            <li>It cannot trade against itself: the opposite trade needs the price to move {limits.minReversalPct}% first.</li>
+            <li>Selling stays limited: one sell is at most {limits.maxSellPctOfTank}% of the tank and moves the price at most {limits.maxSellImpactPct}%.</li>
+            {limits.noSellBelowCost && <li>It never sells below its own average cost.</li>}
+            <li>{limits.aiSharePct}% of every fee claim {stats.oneWallet ? 'is set aside to pay' : 'pays'} for the AI. The other {100 - limits.aiSharePct}% is the tank.</li>
+          </ul>
+        </div>
+        <div className="limits-col stops">
+          <span className="label">Safety stops {stops.length === 0 && <em>all clear</em>}</span>
+          {stops.length > 0
+            ? <ul>{stops.map((stop) => <StopRow key={stop.key} stop={stop} now={stats.t} />)}</ul>
+            : <p>They trip and lift on their own: {armed.join('; ')}.</p>}
+        </div>
       </div>
       {rejections.length > 0 && (
         <div className="stopped">
-          <span className="label">Stopped or cut by a rule</span>
+          <span className="label">Lately stopped or cut by a rule</span>
           <ul>
             {rejections.slice(-4).reverse().map((r) => (
-              <li key={r.id}><b>{r.rule}</b><p>Wanted to {r.attempted}. {r.detail}</p><span className="num">{clock(r.t)}</span></li>
+              <li key={r.id}><div><b>{r.rule}</b><span className="num">{clock(r.t)}</span></div><p>Wanted to {r.attempted}. {r.detail}</p></li>
             ))}
           </ul>
         </div>
       )}
     </section>
   )
-}
-
-const CHANGE: Record<StrategyChange, string> = {
-  new: 'Invented a new strategy',
-  switched: 'Switched strategy',
-  revised: 'Changed its strategy',
-  kept: 'Kept its strategy',
-  none: '',
 }
 
 function Playbook({ strategies, solUsd, now }: { strategies: Strategy[]; solUsd: number; now: number }) {
@@ -272,25 +268,42 @@ function Playbook({ strategies, solUsd, now }: { strategies: Strategy[]; solUsd:
   )
 }
 
-function Thoughts({ thoughts, now }: { thoughts: Thought[]; now: number }) {
+function Address({ label, address, children }: { label: string; address: string; children?: React.ReactNode }) {
   return (
-    <section className="card thoughts">
-      <header className="card-head"><h2>Thought log</h2><span className="hint">Every time Astra woke up, and what it decided</span></header>
-      {thoughts.length === 0 && <p className="empty">No thoughts yet.</p>}
-      <ul>
-        {thoughts.slice(-6).reverse().map((t) => (
-          <li key={t.id}>
-            <div><b>{t.stance}</b><span className="num">{ago(t.t, now)}</span></div>
-            {t.strategyChange && CHANGE[t.strategyChange] && <span className={`change ${t.strategyChange}`}>{CHANGE[t.strategyChange]}</span>}
-            <p>{t.thinking || t.style}</p>
-            <span className="num meta">
-              Woke: {t.trigger.toLowerCase()} · {t.actionsPlanned} move{t.actionsPlanned === 1 ? '' : 's'} · {t.ordersSet} reflex{t.ordersSet === 1 ? '' : 'es'} · sleeps {t.nextWakeSec}s
-              {t.source === 'astra' ? ` · ${usd(t.costUsd)} · ${(t.latencyMs / 1000).toFixed(1)}s` : t.source === 'missed' ? ' · no answer, strategy kept' : ' · fallback policy'}
-            </span>
-            {t.error && <span className="num meta warn">{t.error}</span>}
-          </li>
-        ))}
-      </ul>
+    <div className="address">
+      <span className="label">{label}</span>
+      {address
+        ? <div className="address-row"><code className="num" title={address}>{address}</code><CopyButton text={address} label={`Copy the ${label.toLowerCase()} address`} /></div>
+        : <div className="address-row"><code className="num none">Not set yet</code></div>}
+      {address && <div className="address-links">{children}</div>}
+    </div>
+  )
+}
+
+/** Everything a visitor needs to check the desk against the chain themselves. */
+function Proof({ coin, wallets, stats, live }: { coin: CoinInfo; wallets: { engine: string; ai: string }; stats: Stats; live: boolean }) {
+  const separateAi = !stats.oneWallet && wallets.ai && wallets.ai !== wallets.engine
+  return (
+    <section className="card proof-card" aria-labelledby="proof-title">
+      <header className="card-head">
+        <h2 id="proof-title">Check it yourself</h2>
+        <span className="hint">{live ? 'Every claim, buy, sell and burn below links to its transaction.' : 'Unarmed: moves are simulated against the live chain, so there is no transaction to link yet.'}</span>
+      </header>
+      <div className="addresses">
+        <Address label={stats.oneWallet ? 'Wallet' : 'Engine wallet'} address={wallets.engine}>
+          <Out href={accountUrl(wallets.engine)}>Solscan</Out>
+        </Address>
+        {separateAi && (
+          <Address label="AI wallet" address={wallets.ai}>
+            <Out href={accountUrl(wallets.ai)}>Solscan</Out>
+          </Address>
+        )}
+        <Address label="Coin" address={coin.mint}>
+          <Out href={pumpUrl(coin.mint)}>pump.fun</Out>
+          <Out href={tokenUrl(coin.mint)}>Solscan</Out>
+        </Address>
+      </div>
+      {stats.oneWallet && <p className="proof-note">One wallet does everything: it is the coin’s creator wallet, it claims the fees, it holds the tank and the share set aside for the AI, and every trade and burn leaves from it.</p>}
     </section>
   )
 }
@@ -298,24 +311,9 @@ function Thoughts({ thoughts, now }: { thoughts: Thought[]; now: number }) {
 export default function Desk() {
   const { state, connected, unreachable, local } = useEngine()
   const [copied, setCopied] = useState(false)
-  const [scrolled, setScrolled] = useState(false)
-
   // The header is see-through at the top of the page and frosted once content slides under it.
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 8)
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
-  }, [])
-
-  useEffect(() => {
-    document.documentElement.classList.add('desk-page')
-    const title = document.title
-    document.title = `${BRAND.name} · ${BRAND.tagline}`
-    return () => {
-      document.documentElement.classList.remove('desk-page')
-      document.title = title
-    }
-  }, [])
+  const scrolled = useScrolled()
+  useDeskPage(pageTitle())
 
   if (!state) {
     // Still fetching the first snapshot: only the mark, no message. A message here would flash on every visit.
@@ -353,6 +351,7 @@ export default function Desk() {
   const priceUsd = stats.price * k
   const strategies = state.strategies ?? []
   const astra = stats.astra ?? (state.brain === 'astra' ? 'ok' : 'offline')
+  const nextMark = BURN_MARKS.find((mark) => mark > stats.burnedPct) ?? 100
   const lastThought = state.thoughts[state.thoughts.length - 1]
   const lastChange = lastThought?.strategyChange && lastThought.strategyChange !== 'kept' ? CHANGE[lastThought.strategyChange] : ''
 
@@ -371,8 +370,9 @@ export default function Desk() {
       <Toaster position="bottom-right" theme="light" />
 
       <header className={`top ${scrolled ? 'scrolled' : ''}`}>
-        <div className="brand"><Logo /><strong>{BRAND.name}</strong><span>{BRAND.tagline}</span></div>
+        <Link to="/" className="brand" aria-label={`${BRAND.name}, home`}><Logo /><strong>{BRAND.name}</strong><span>{BRAND.tagline}</span></Link>
         <div className="top-right">
+          <Link to="/how" className="nav-link"><CircleHelp size={15} aria-hidden="true" /><span>How it works</span></Link>
           {!connected && <span className="chip warn">Reconnecting…</span>}
           <span className={`chip ${live ? 'live' : 'warn'}`} title={live ? 'Transactions are being sent' : 'Transactions are simulated against the live chain. None is sent.'}>
             <i />{live ? 'Live' : <>Unarmed<span className="more"> · nothing is sent</span></>}
@@ -403,32 +403,44 @@ export default function Desk() {
         </div>
       </section>
 
-      <LiveChart bars={state.bars} actions={state.actions} scale={stats.supply * k} solUsd={k} />
+      <LiveChart bars={state.bars} actions={state.actions} scale={stats.supply * k} solUsd={k} live={live} />
+
+      <Mind thoughts={state.thoughts} actions={state.actions} stats={stats} model={state.model} solUsd={k} live={live} />
 
       <section className="tiles">
-        <Tile label="Creator fees claimed" value={usd(stats.feesClaimedSol * k)} detail={`${usd(stats.pendingFeesSol * k)} waiting · ${usd(stats.feesToAiSol * k)} ${stats.oneWallet ? 'set aside for the AI' : 'paid to the AI wallet'}`} />
-        <Tile label="Tank" value={usd(stats.tankValueSol * k)} detail={`${usd((stats.spendableSol ?? 0) * k)} to spend · ${stats.inventoryPct.toFixed(0)}% in ${unit} (${compact(stats.tankTokens)})`} bar={stats.inventoryPct} />
-        <Tile label="Burned" value={`${stats.burnedPct.toFixed(stats.burnedPct < 1 ? 4 : 2)}%`} detail={`${compact(stats.burnedTokens)} ${unit} gone for good`} tone="burn" />
-        <Tile label="Astra’s bill" value={usd(stats.aiSpendUsd)} detail={`${stats.aiCalls} thought${stats.aiCalls === 1 ? '' : 's'} · ${usd(stats.aiSpendTodayUsd)} of ${usd(limits.aiDailyBudgetUsd)} today`} bar={limits.aiDailyBudgetUsd > 0 ? (stats.aiSpendTodayUsd / limits.aiDailyBudgetUsd) * 100 : 0} />
+        <Tile label="Creator fees claimed" value={<Money value={stats.feesClaimedSol * k} />} detail={`${usd(stats.pendingFeesSol * k)} waiting · ${usd(stats.feesToAiSol * k)} ${stats.oneWallet ? 'set aside for the AI' : 'paid to the AI wallet'}`} />
+        <Tile label="Tank" value={<Money value={stats.tankValueSol * k} />} detail={`${usd((stats.spendableSol ?? 0) * k)} to spend · ${stats.inventoryPct.toFixed(0)}% in ${unit} (${compact(stats.tankTokens)})`} bar={stats.inventoryPct} />
+        <Tile label="Burned" value={pctText(stats.burnedPct)} detail={`${compact(stats.burnedTokens)} ${unit} gone for good · next mark ${nextMark}% of supply`} tone="burn" bar={(stats.burnedPct / nextMark) * 100} barTone="burn" />
+        <Tile label="Astra’s bill" value={<Money value={stats.aiSpendUsd} />} detail={`${stats.aiCalls} thought${stats.aiCalls === 1 ? '' : 's'} · ${usd(stats.aiSpendTodayUsd)} of ${usd(limits.aiDailyBudgetUsd)} today`} bar={limits.aiDailyBudgetUsd > 0 ? (stats.aiSpendTodayUsd / limits.aiDailyBudgetUsd) * 100 : 0} />
       </section>
+
+      <Proof coin={coin} wallets={state.wallets} stats={stats} live={live} />
 
       <Playbook strategies={strategies} solUsd={k} now={stats.t} />
 
       <section className="columns">
         <Feed trades={state.trades} actions={state.actions} solUsd={k} />
-        <div className="stack">
-          <Reflexes orders={state.orders} />
-          <Limits limits={limits} stats={stats} rejections={state.rejections} />
-        </div>
+        <Reflexes orders={state.orders} />
       </section>
 
-      <Thoughts thoughts={state.thoughts} now={stats.t} />
+      <Limits limits={limits} stats={stats} rejections={state.rejections} />
 
       <footer className="foot">
-        <span className="num">{stats.oneWallet
-          ? `Wallet ${state.wallets.engine ? shortAddress(state.wallets.engine) : 'not set'} · AI reserve ${usd((stats.aiReserveSol ?? 0) * k)}`
-          : `Engine wallet ${state.wallets.engine ? shortAddress(state.wallets.engine) : 'not set'} · AI wallet ${state.wallets.ai ? shortAddress(state.wallets.ai) : 'not set'}`} · SOL {k ? usd(k) : '—'}</span>
-        <span>{BRAND.name} trades with the coin’s own creator fees. Its trades are automated market making, not demand from buyers. Not financial advice.</span>
+        <div className="foot-brand">
+          <Logo />
+          <div>
+            <strong>{BRAND.name}</strong>
+            <span>{BRAND.tagline}</span>
+          </div>
+        </div>
+        <nav className="foot-links" aria-label="More">
+          <Link to="/how">How it works</Link>
+          {state.wallets.engine && <Out href={accountUrl(state.wallets.engine)}>Wallet {shortAddress(state.wallets.engine)}</Out>}
+          {!stats.oneWallet && state.wallets.ai && state.wallets.ai !== state.wallets.engine && <Out href={accountUrl(state.wallets.ai)}>AI wallet {shortAddress(state.wallets.ai)}</Out>}
+          <Out href={pumpUrl(coin.mint)}>{ticker} on pump.fun</Out>
+          <span className="num">SOL {k ? usd(k) : '—'}{stats.oneWallet ? ` · AI reserve ${usd((stats.aiReserveSol ?? 0) * k)}` : ''}</span>
+        </nav>
+        <p>{BRAND.name} trades with the coin’s own creator fees. Its trades are automated market making, not demand from buyers. Not financial advice.</p>
       </footer>
     </div>
   )

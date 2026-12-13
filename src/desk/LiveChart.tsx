@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Bar, EngineAction } from '@/types/engine'
+import { X as Close } from 'lucide-react'
 import { ago, clock, sol, usd } from './format'
+import { Out } from './Bits'
+import { txUrl } from './shell'
 
 const TIMEFRAMES = [
   { label: '1s', sec: 1 },
@@ -10,8 +13,10 @@ const TIMEFRAMES = [
   { label: '5m', sec: 300 },
 ]
 
-const HEIGHT = 440
-const PAD = { top: 22, right: 84, bottom: 30, left: 0 }
+/** Shorter, with a narrower price scale, on a phone. */
+const heightFor = (width: number) => (width < 520 ? 340 : 440)
+const scaleFor = (width: number) => (width < 520 ? 70 : 84)
+const PAD = { top: 22, bottom: 30, left: 0 }
 const VOLUME = 44
 const STEP = 12
 const BODY = 7
@@ -56,15 +61,17 @@ function build(bars: Bar[], tfMs: number, from: number): Candle[] {
 
 /**
  * Candles that glide: time slides left every frame and the newest candle eases toward the
- * latest price. Each move the engine makes is a small dot on its candle; point at one to
- * read why it was made.
+ * latest price. Each move the engine makes is a small dot on its candle: point at one to
+ * read why it was made, click or tap it to keep the reason open with its proof.
  */
-export function LiveChart({ bars, actions, scale, solUsd }: {
+export function LiveChart({ bars, actions, scale, solUsd, live: armed }: {
   bars: Bar[]
   actions: EngineAction[]
   /** Multiplies a token price in SOL into what the axis shows (market cap in USD). */
   scale: number
   solUsd: number
+  /** Transactions are really sent, so a move has one to link to. */
+  live: boolean
 }) {
   const stage = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -74,12 +81,23 @@ export function LiveChart({ bars, actions, scale, solUsd }: {
   const [width, setWidth] = useState(900)
   const [tf, setTf] = useState(5)
   const [hover, setHover] = useState<string | null>(null)
+  const [pinned, setPinned] = useState<string | null>(null)
+  const lit = pinned ?? hover
+  const height = heightFor(width)
 
   // The frame loop reads the newest props from here, so it never restarts when data arrives.
-  const live = useRef({ bars, actions, scale, tf, hover, width })
+  const live = useRef({ bars, actions, scale, tf, lit, pinned, width })
   useEffect(() => {
-    live.current = { bars, actions, scale, tf, hover, width }
+    live.current = { bars, actions, scale, tf, lit, pinned, width }
   })
+
+  // Escape lets go of a pinned reason.
+  useEffect(() => {
+    if (!pinned) return
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setPinned(null) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [pinned])
 
   useEffect(() => {
     const node = stage.current
@@ -104,7 +122,9 @@ export function LiveChart({ bars, actions, scale, solUsd }: {
 
     const draw = () => {
       frame = requestAnimationFrame(draw)
-      const { bars: data, actions: moves, scale: k, tf: seconds, hover: lit, width: w } = live.current
+      const { bars: data, actions: moves, scale: k, tf: seconds, lit, pinned: held, width: w } = live.current
+      const HEIGHT = heightFor(w)
+      const padRight = scaleFor(w)
       const dpr = window.devicePixelRatio || 1
       if (node.width !== Math.floor(w * dpr) || node.height !== Math.floor(HEIGHT * dpr)) {
         node.width = Math.floor(w * dpr)
@@ -120,7 +140,7 @@ export function LiveChart({ bars, actions, scale, solUsd }: {
 
       const now = Date.now()
       const tfMs = seconds * 1000
-      const plotRight = w - PAD.right
+      const plotRight = w - padRight
       const plotBottom = HEIGHT - PAD.bottom - VOLUME
       const fit = Math.ceil((plotRight - PAD.left) / STEP) + 2
       const bucket = Math.floor(now / tfMs) * tfMs
@@ -350,7 +370,10 @@ export function LiveChart({ bars, actions, scale, solUsd }: {
         const at = lit ? positions.find((p) => p.id === lit) : undefined
         if (!at) {
           hoverCard.style.opacity = '0'
+          hoverCard.style.pointerEvents = 'none'
         } else {
+          // Only a pinned card can be clicked: a hovering one must never sit between the pointer and the chart.
+          hoverCard.style.pointerEvents = held ? 'auto' : 'none'
           const height = hoverCard.offsetHeight
           const left = Math.min(Math.max(6, at.x - CARD_WIDTH / 2), w - CARD_WIDTH - 6)
           const top = at.y - 14 - height < 4 ? at.y + 14 : at.y - 14 - height
@@ -364,13 +387,12 @@ export function LiveChart({ bars, actions, scale, solUsd }: {
     return () => cancelAnimationFrame(frame)
   }, [])
 
-  const onMove = (event: React.MouseEvent<HTMLDivElement>) => {
+  const dotNear = (event: React.MouseEvent<HTMLDivElement>, reach: number): { id: string | null; x: number; y: number } => {
     const box = event.currentTarget.getBoundingClientRect()
     const x = event.clientX - box.left
     const y = event.clientY - box.top
-    pointer.current = { x, y }
     let nearest: string | null = null
-    let best = 16
+    let best = reach
     for (const dot of dots.current) {
       const distance = Math.hypot(dot.x - x, dot.y - y)
       if (distance < best) {
@@ -378,11 +400,23 @@ export function LiveChart({ bars, actions, scale, solUsd }: {
         nearest = dot.id
       }
     }
-    if (nearest !== hover) setHover(nearest)
+    return { id: nearest, x, y }
+  }
+
+  const onMove = (event: React.MouseEvent<HTMLDivElement>) => {
+    const { id, x, y } = dotNear(event, 16)
+    pointer.current = { x, y }
+    if (id !== hover) setHover(id)
+  }
+
+  // A click or a tap pins the nearest dot's reason; anywhere else lets it go. Fingers get a wider reach.
+  const onClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const { id } = dotNear(event, 26)
+    setPinned(id && id !== pinned ? id : null)
   }
 
   const ready = bars.length > 0 && scale > 0
-  const hovered = hover ? actions.find((a) => a.id === hover) : undefined
+  const hovered = lit ? actions.find((a) => a.id === lit) : undefined
   const latest = [...actions].reverse().find((a) => a.why !== 'Burned what that buy caught.')
   const lastBarTime = bars.length ? bars[bars.length - 1].t : 0
 
@@ -402,26 +436,32 @@ export function LiveChart({ bars, actions, scale, solUsd }: {
             <em>{ago(latest.t, lastBarTime || latest.t)}</em>
           </p>
         )}
-        <div className="chart-key">
+        <div className="chart-key" aria-label="Dots on the chart are Astra's moves. Click one to read why.">
           <span><i style={{ borderColor: KIND_COLOR.buy }} />Buy</span>
           <span><i style={{ borderColor: KIND_COLOR.sell }} />Sell</span>
           <span><i style={{ borderColor: KIND_COLOR.burn }} />Burn</span>
           <span><i style={{ borderColor: KIND_COLOR.claim }} />Fee claim</span>
         </div>
       </div>
-      <div className={`chart-stage ${hover ? 'pointing' : ''}`} ref={stage} style={{ height: HEIGHT }} onMouseMove={onMove} onMouseLeave={() => { pointer.current = null; setHover(null) }}>
-        <canvas ref={canvas} style={{ width, height: HEIGHT }} aria-label="Live candlestick chart of the market cap in US dollars, with the engine's moves marked" role="img" />
+      <div className={`chart-stage ${hover ? 'pointing' : ''}`} ref={stage} style={{ height }} onMouseMove={onMove} onClick={onClick} onMouseLeave={() => { pointer.current = null; setHover(null) }}>
+        <canvas ref={canvas} style={{ width, height }} aria-label="Live candlestick chart of the market cap in US dollars, with the engine's moves marked" role="img" />
         {!ready && <div className="chart-wait">Waiting for the first price from the chain…</div>}
         <div className="blip-anchor" ref={card} style={{ width: CARD_WIDTH }}>
           {hovered && (
-            <div className="blip-card" style={{ '--kind': KIND_COLOR[hovered.kind] } as React.CSSProperties}>
+            <div className={`blip-card ${pinned ? 'pinned' : ''}`} style={{ '--kind': KIND_COLOR[hovered.kind] } as React.CSSProperties} onClick={(event) => event.stopPropagation()}>
               <div className="blip-top">
                 <i />
                 <b>{KIND_VERB[hovered.kind]}</b>
                 <span>{usd(hovered.sol * solUsd)} · {sol(hovered.sol)} SOL</span>
               </div>
               <p>{hovered.why}</p>
-              <small>{SOURCE_NAME[hovered.source]} · {clock(hovered.t)}</small>
+              <small>{SOURCE_NAME[hovered.source]} · {clock(hovered.t)}{!pinned && ' · click to keep open'}</small>
+              {pinned && (
+                <div className="blip-foot">
+                  {hovered.sig ? <Out href={txUrl(hovered.sig)}>View the transaction</Out> : <span className="sim">{armed ? 'No transaction recorded' : 'Simulated, nothing was sent'}</span>}
+                  <button type="button" className="icon-btn" onClick={() => setPinned(null)} aria-label="Close"><Close size={14} /></button>
+                </div>
+              )}
             </div>
           )}
         </div>
