@@ -1,0 +1,50 @@
+<!doctype html>
+<!-- Draws the brand images: logo, banner and link preview card. Render one with headless Edge or Chrome:
+  msedge --headless=new --allow-file-access-from-files --hide-scrollbars --virtual-time-budget=3000 --window-size=1200,630 --screenshot=og.png "file:///<path>/docs/brand-art.html?k=card"
+  k: card 1200x630, banner 1500x500, night / light / markdark / marklight 1024x1024 -->
+<meta charset="utf-8"><style>
+@font-face{font-family:G;src:url(../node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2);font-weight:100 900}
+*{margin:0;box-sizing:border-box}html,body{overflow:hidden;background:transparent}
+#r{position:relative;overflow:hidden;font-family:G}canvas,svg{position:absolute;display:block}
+</style><div id="r"></div><script>
+const q=new URLSearchParams(location.search),kind=q.get('k')
+const size={banner:[1500,500],card:[1200,630],night:[1024,1024],light:[1024,1024],markdark:[1024,1024],marklight:[1024,1024]}[kind]
+const [W,H]=size,r=document.getElementById('r');r.style.width=W+'px';r.style.height=H+'px'
+function rng(s){return()=>{s=(s+0x6d2b79f5)>>>0;let t=Math.imul(s^(s>>>15),1|s);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296}}
+const bird=(body,wing,x,y,s,tail=.55)=>`<svg viewBox="2 1 60 60" style="left:${x}px;top:${y}px;width:${s}px;height:${s}px"><path d="M60 22 L51 17 L44 19 L38 26 L30 34 L6 52 L28 48 L42 42 L50 32 L52 25 Z" fill="${body}"/><path d="M38 26 L8 10 L20 28 L30 34 Z" fill="${wing}"/><path d="M30 34 L12 34 L4 30 L20 28 Z" fill="${wing}" opacity="${tail}"/></svg>`
+let g
+function canvas(){const c=document.createElement('canvas');c.width=W*devicePixelRatio;c.height=H*devicePixelRatio;c.style.width=W+'px';c.style.height=H+'px';r.append(c);g=c.getContext('2d');g.scale(devicePixelRatio,devicePixelRatio)}
+function bg(cx,cy,rad){const f=g.createRadialGradient(cx,cy,0,cx,cy,rad);f.addColorStop(0,'#1b2f60');f.addColorStop(.45,'#0c1530');f.addColorStop(1,'#06080f');g.fillStyle=f;g.fillRect(0,0,W,H)}
+function glow(x,y,R,c,a){const f=g.createRadialGradient(x,y,0,x,y,R);f.addColorStop(0,`rgba(${c},${a})`);f.addColorStop(.2,`rgba(${c},${a*.6})`);f.addColorStop(.5,`rgba(${c},${a*.14})`);f.addColorStop(1,`rgba(${c},0)`);g.fillStyle=f;g.fillRect(x-R,y-R,2*R,2*R)}
+function needle(x,y,L,t,v){g.save();g.translate(x,y);if(v)g.rotate(Math.PI/2);const f=g.createLinearGradient(-L,0,L,0);f.addColorStop(0,'rgba(190,212,255,0)');f.addColorStop(.5,'#fff');f.addColorStop(1,'rgba(190,212,255,0)');g.fillStyle=f;g.beginPath();g.moveTo(-L,0);g.quadraticCurveTo(0,-t*.35,0,-t);g.quadraticCurveTo(0,-t*.35,L,0);g.quadraticCurveTo(0,t*.35,0,t);g.quadraticCurveTo(0,t*.35,-L,0);g.fill();g.restore()}
+function star(x,y,s){glow(x,y,170*s,'120,158,255',.55);glow(x,y,60*s,'255,255,255',.95);needle(x,y,190*s,4.5*s,0);needle(x,y,100*s,4.5*s,1);glow(x,y,14*s,'255,255,255',1)}
+const tint=['230,236,255','255,196,143','143,177,255']
+function dot(x,y,R,a,c){if(R>1.6)glow(x,y,R*3.4,tint[c],a);else{g.fillStyle=`rgba(${tint[c]},${a})`;g.beginPath();g.arc(x,y,R,0,7);g.fill()}}
+function scatter(R,n,path,spread,k=1){for(let i=0;i<n;i++){let x=R()*W,y=R()*H;const inr=path&&R()<.72;if(inr){const p=path(Math.pow(R(),.85)),b=()=>(R()+R()+R()+R()-2)/2;x=p[0]+b()*spread;y=p[1]+b()*spread*1.1}const z=Math.pow(R(),6),c=R();dot(x,y,(.45+z*2.3)*k,.22+R()*.5+z*.25,c<.1?1:c<.28?2:0)}}
+if(kind==='banner'||kind==='card'){
+  const card=kind==='card'
+  canvas();card?bg(1000,60,1080):bg(1190,40,1150);g.globalCompositeOperation='lighter'
+  // The price path is the river: it dips, gets caught, and climbs to Astra's star.
+  const closes=[30,33,31,27,28,23,18,21,27,25,31,36,34,40,46,43,50,57,62,60,68,76]
+  const x0=card?528:742,st=card?24.5:26,Y=v=>card?610-v*5.6:452-v*4.35,X=i=>x0+i*st
+  const sx=card?1098:1385,sy=card?118:96
+  const path=t=>{const f=t*(closes.length),i=Math.min(closes.length-1,Math.floor(f)),a=closes[i],b=closes[i+1]??82;return[X(i)+(f-i)*st,Y(a+(b-a)*(f-i))]}
+  for(let i=0;i<9;i++){const p=path(i/9);glow(p[0],p[1],170,'92,124,240',.075)}
+  scatter(rng(11),1500,path,150)
+  let pv=32
+  closes.forEach((c,i)=>{const up=c>=pv,col=up?'58,214,150':'255,128,112',x=X(i),hi=Math.max(c,pv)+2+i%3,lo=Math.min(c,pv)-2-(i+1)%3
+    glow(x,Y((c+pv)/2),34,col,.13);g.globalCompositeOperation='source-over'
+    g.fillStyle=`rgb(${col})`;g.globalAlpha=.42+.5*i/closes.length;g.fillRect(x-1,Y(hi),2,Y(lo)-Y(hi))
+    g.beginPath();g.roundRect(x-6,Y(Math.max(c,pv)),12,Math.max(5,Math.abs(Y(c)-Y(pv))),3.5);g.fill();g.globalAlpha=1;g.globalCompositeOperation='lighter';pv=c})
+  star(sx,sy,.95)
+  if(card)r.insertAdjacentHTML('beforeend',bird('#fff','#7d89ff',66,58,78,.6)+`<div style="position:absolute;left:156px;top:68px;color:#fff;font-size:46px;line-height:56px;font-weight:600;letter-spacing:-.035em">Freewill</div><div style="position:absolute;left:68px;top:186px;color:#fff;font-size:80px;line-height:84px;font-weight:600;letter-spacing:-.045em">A market maker<br>with a mind<br>of its own.</div><div style="position:absolute;left:72px;top:540px;color:#c3cbff;font-size:29px;line-height:36px;font-weight:550;letter-spacing:-.01em">freewill.help</div>`)
+  else r.insertAdjacentHTML('beforeend',bird('#fff','#7d89ff',88,92,104,.6)+`<div style="position:absolute;left:206px;top:84px;color:#fff;font-size:104px;line-height:120px;font-weight:600;letter-spacing:-.045em">Freewill</div><div style="position:absolute;left:94px;top:222px;color:#d3d9e8;font-size:35px;line-height:46px;font-weight:450;letter-spacing:-.015em">A market maker with a mind of its own.</div>`)
+}else if(kind==='night'){
+  canvas();bg(740,200,1050);g.globalCompositeOperation='lighter'
+  const path=t=>{const u=1-t;return[u*u*60+2*u*t*330+t*t*770,u*u*1000+2*u*t*420+t*t*200]}
+  for(let i=0;i<7;i++){const p=path(i/7);glow(p[0],p[1],260,'92,124,240',.09)}
+  scatter(rng(5),700,path,330,1.5);star(748,214,1.2)
+  r.insertAdjacentHTML('beforeend',bird('#fff','#7d89ff',150,236,724,.6))
+}else if(kind==='light'){r.style.background='#f7f7f4';r.insertAdjacentHTML('beforeend',bird('#17191f','#5c68f0',150,166,724))}
+else r.insertAdjacentHTML('beforeend',kind==='markdark'?bird('#17191f','#5c68f0',42,32,940):bird('#fff','#7d89ff',42,32,940,.6))
+</script>
