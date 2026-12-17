@@ -16,7 +16,7 @@ import { accountUrl, pageTitle, pumpUrl, tokenUrl, useDeskPage, useScrolled } fr
 const DEFAULTS: HardLimits = {
   reserveSol: 0.05, maxSellPctOfTank: 20, maxSellImpactPct: 2, hourlySellX: 1, minReversalPct: 1.5, reversalWindowSec: 300,
   noSellBelowCost: true, maxTradesPerMin: 6, maxStandingOrders: 6, minWakeSec: 15, maxWakeSec: 900, aiDailyBudgetUsd: 10,
-  aiSharePct: 20, crashPausePct: 35, crashPauseSec: 900, dailyLossPct: 25,
+  aiSharePct: 20, aiSendAtSol: 0, crashPausePct: 35, crashPauseSec: 900, dailyLossPct: 25,
 }
 
 /** A length of time written out: 15 seconds, 5 minutes, 1 hour. */
@@ -79,7 +79,7 @@ export default function How() {
 
   const L = state?.limits ?? notLaunched?.limits ?? DEFAULTS
   const live = state?.stats.mode === 'live'
-  const oneWallet = state?.stats.oneWallet ?? true
+  const oneWallet = state?.stats.oneWallet ?? !(L.aiSendAtSol > 0)
   const ticker = state?.coin.ticker ? `$${state.coin.ticker}` : 'the coin'
   const model = state?.model ?? notLaunched?.model ?? 'Astra'
   const tankShare = 100 - L.aiSharePct
@@ -163,7 +163,9 @@ export default function How() {
               Astra is a paid model, so every thought costs a little. {L.aiSharePct}% of each fee claim is kept apart to cover that.
               {oneWallet
                 ? ' It stays in the same wallet, but the tank cannot spend it: the engine keeps its own books and treats that share as off limits for trading.'
-                : ' It is sent to a separate AI wallet when the fees are claimed.'}
+                : L.aiSendAtSol > 0
+                  ? ` It is set aside first, where the tank cannot spend it. Each time it has built up to ${L.aiSendAtSol} SOL, the engine sends it to a separate AI wallet, and that payment shows on the desk too.`
+                  : ' It goes to a separate AI wallet when the fees are claimed.'}
               {' '}There is also a hard cap on what Astra may cost in one day ({usd(L.aiDailyBudgetUsd)}). If the day’s budget runs low,
               Astra thinks less often and its reflexes carry on in between.
             </p>
@@ -230,6 +232,7 @@ export default function How() {
               <div><i className="dot burn" aria-hidden="true" /><b>Burn</b><p>Destroy tokens it holds. Burned tokens are gone from the supply for good and nobody can bring them back. Astra may burn everything it holds.</p></div>
               <div><i className="dot burn" aria-hidden="true" /><b>Buy and burn</b><p>Buy, then burn what was bought straight away. The SOL leaves the tank and the tokens leave the supply.</p></div>
               <div><i className="dot claim" aria-hidden="true" /><b>Fee claim</b><p>Not Astra’s choice: the engine does this on its own whenever enough fees are waiting.</p></div>
+              {L.aiSendAtSol > 0 && <div><i className="dot pay" aria-hidden="true" /><b>AI payment</b><p>Not Astra’s choice either: once the AI share has built up to {L.aiSendAtSol} SOL, the engine sends it to the AI wallet.</p></div>}
             </div>
             <p>
               Trades go wherever the coin trades: on the pump.fun bonding curve while the coin is young, and in its PumpSwap pool

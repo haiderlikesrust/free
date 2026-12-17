@@ -48,6 +48,8 @@ export interface EngineOptions {
   rehearsalFeesSolPerHour: number
   minClaimSol: number
   claimEverySec: number
+  /** Wait before the AI share is sent again after a send that failed or was never confirmed. */
+  aiRetryMs?: number
   pollMs: number
   stateFile: string
 }
@@ -64,6 +66,8 @@ const TX_FAILS_TO_PAUSE = 3
 const TX_PAUSE_MS = 300_000
 /** A gap between wallet and books larger than this is a transfer from outside, not network fees. */
 const OUTSIDE_TRANSFER_SOL = 0.005
+/** Longer than a Solana transaction can still land, so a payment is never sent on top of one in flight. */
+const AI_SEND_RETRY_MS = 180_000
 const HOLDERS_EVERY_MS = 300_000
 /** The crash stop looks at the fall from the highest price in this window. */
 const CRASH_WINDOW_SEC = 600
@@ -80,8 +84,10 @@ export class Engine {
   private tank = { sol: 0, tokens: 0 }
   private avgCost = 0
   private contributed = 0
-  /** One wallet only: SOL in the wallet that is the AI's share of the fees. The tank cannot spend it. */
+  /** SOL in the wallet that is the AI's share of the fees. The tank cannot spend it. */
   private aiReserve = 0
+  /** No payment to the AI wallet before this. Saved before each send, so a crash cannot pay twice. */
+  private aiSendAfter = 0
   /** Own transactions being sent right now. The wallet is not compared with the books meanwhile. */
   private inFlight = 0
   /** A gap between wallet and books seen once; booked as an outside transfer if seen again. */
@@ -138,6 +144,7 @@ export class Engine {
     feesClaimed: 0,
     feesToEngine: 0,
     feesToAi: 0,
+    aiSent: 0,
     burnedTokens: 0,
     burnedSol: 0,
     engineVolume: 0,
@@ -566,7 +573,8 @@ export class Engine {
   private async checkFees(): Promise<void> {
     try {
       this.pendingFees = await this.market.pendingFees()
-      if (!this.o.armed || this.pendingFees < this.o.minClaimSol) return
+      if (!this.o.armed) return
+      if (this.pendingFees < this.o.minClaimSol) return this.payAi()
       const pending = this.pendingFees
       this.queue = this.queue.then(async () => {
         if (this.stopped) return
@@ -580,18 +588,54 @@ export class Engine {
           this.totals.feesToAi += claimed.aiSol
           this.contributed += claimed.engineSol
           this.tank.sol += claimed.engineSol
-          if (this.market.oneWallet) this.aiReserve += claimed.aiSol
+          if (this.holdsAiShare) this.aiReserve += claimed.aiSol
           await this.refreshBalances()
           this.recordAction('claim', 'system', claimed.engineSol + claimed.aiSol, 0,
-            `Claimed ${round(claimed.engineSol + claimed.aiSol, 3)} SOL of creator fees: ${round(claimed.engineSol, 3)} to the tank, ${round(claimed.aiSol, 3)} ${this.market.oneWallet ? 'set aside for the AI' : 'to the AI wallet'}.`,
+            `Claimed ${round(claimed.engineSol + claimed.aiSol, 3)} SOL of creator fees: ${round(claimed.engineSol, 3)} to the tank, ${round(claimed.aiSol, 3)} ${this.holdsAiShare ? 'set aside for the AI' : 'to the AI wallet'}.`,
             claimed.sig)
         } finally {
           this.inFlight -= 1
         }
       }).catch((error) => this.reject('system', 'claim creator fees', 'Transaction failed', error instanceof Error ? error.message : String(error)))
+      this.payAi()
     } catch (error) {
       console.error('[engine] fee check failed:', error instanceof Error ? error.message : error)
     }
+  }
+
+  /** The AI share waits in the engine wallet: for good with one wallet, until it is sent with two. */
+  private get holdsAiShare(): boolean {
+    return this.market.oneWallet || this.limits.aiSendAtSol > 0
+  }
+
+  /**
+   * Two wallets: sends the AI share to the AI wallet once enough of it has built up. A send that
+   * could not be confirmed may still have landed. If it did, the wallet reading finds the SOL gone
+   * and takes it off the reserve; until that had time to happen, nothing is sent again.
+   */
+  private payAi(): void {
+    const at = this.limits.aiSendAtSol
+    const due = () => this.o.armed && !this.stopped && at > 0 && this.aiReserve >= at - 1e-9 && Date.now() >= this.aiSendAfter && this.pendingGap === null
+    this.queue = this.queue.then(async () => {
+      if (!due()) return
+      this.inFlight += 1
+      try {
+        const amount = this.aiReserve
+        this.aiSendAfter = Date.now() + (this.o.aiRetryMs ?? AI_SEND_RETRY_MS)
+        // Not written down means not sent: after a crash the books could not tell it was paid.
+        if (!this.save()) throw new Error('the state file could not be saved, so nothing was sent')
+        const sig = await this.market.sendAiShare(amount)
+        if (sig === null) return
+        this.aiReserve -= amount
+        this.totals.aiSent += amount
+        this.aiSendAfter = 0
+        this.save()
+        this.recordAction('pay', 'system', amount, 0, `The AI’s ${this.limits.aiSharePct}% of the fees had reached ${round(amount, 3)} SOL, so it was sent to the AI wallet.`, sig)
+        await this.refreshBalances()
+      } finally {
+        this.inFlight -= 1
+      }
+    }).catch((error) => this.reject('system', 'send the AI share to its wallet', 'Transaction failed', error instanceof Error ? error.message : String(error)))
   }
 
   /**
@@ -610,7 +654,7 @@ export class Engine {
     this.totals.feesClaimed += total
     this.totals.feesToEngine += total - toAi
     this.totals.feesToAi += toAi
-    if (this.market.oneWallet) this.aiReserve += toAi
+    if (this.holdsAiShare) this.aiReserve += toAi
     this.recordAction('claim', 'system', total, 0, `Rehearsal: ${round(total, 3)} SOL of notional creator fees, ${round(total - toAi, 3)} to the tank. Nothing was claimed on chain.`, '')
   }
 
@@ -1271,6 +1315,7 @@ export class Engine {
       feesToEngineSol: this.totals.feesToEngine,
       feesToAiSol: this.totals.feesToAi,
       aiReserveSol: this.aiReserve,
+      aiSentSol: this.totals.aiSent,
       oneWallet: this.market.oneWallet,
       burnedTokens: this.totals.burnedTokens,
       burnedPct: this.burnedPct(),
@@ -1315,7 +1360,7 @@ export class Engine {
 
   // ---- memory across restarts ----------------------------------------------
 
-  private save(): void {
+  private save(): boolean {
     try {
       mkdirSync(dirname(this.o.stateFile), { recursive: true })
       writeFileSync(this.o.stateFile, JSON.stringify({
@@ -1325,6 +1370,7 @@ export class Engine {
         avgCost: this.avgCost,
         contributed: this.contributed,
         aiReserve: this.aiReserve,
+        aiSendAfter: this.aiSendAfter,
         stance: this.stance,
         style: this.style,
         funded: this.funded,
@@ -1345,8 +1391,10 @@ export class Engine {
       }))
       // What the market did, kept apart from the books: the chart and the trade list carry on after a restart.
       writeFileSync(this.marketFile, JSON.stringify({ mint: this.o.mint, savedAt: Date.now(), bars: this.bars, trades: this.trades }))
+      return true
     } catch (error) {
       console.error('[engine] could not save state:', error instanceof Error ? error.message : error)
+      return false
     }
   }
 
@@ -1387,6 +1435,7 @@ export class Engine {
       this.avgCost = saved.avgCost ?? 0
       this.contributed = saved.contributed ?? 0
       this.aiReserve = saved.aiReserve ?? 0
+      this.aiSendAfter = saved.aiSendAfter ?? 0
       this.stance = saved.stance ?? this.stance
       this.style = saved.style ?? ''
       this.funded = saved.funded ?? false

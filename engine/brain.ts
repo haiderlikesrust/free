@@ -313,6 +313,8 @@ export interface BrainOptions {
   model: string
   priceInPerM: number
   priceOutPerM: number
+  /** Longest answer allowed, thinking included. OpenRouter holds credit for all of it before each call. */
+  maxTokens: number
 }
 
 export class Brain {
@@ -330,6 +332,8 @@ export class Brain {
   async think(briefing: Briefing): Promise<BrainResult> {
     const started = Date.now()
     if (!this.online) return { decision: fallback(briefing), source: 'fallback', costUsd: 0, latencyMs: 0, error: 'No OpenRouter key set' }
+    // Known as soon as OpenRouter answers: an answer that cannot be used is still paid for.
+    let costUsd = 0
     try {
       const response = await fetch(`${this.o.baseUrl}/chat/completions`, {
         method: 'POST',
@@ -341,26 +345,29 @@ export class Brain {
             { role: 'user', content: JSON.stringify(briefing) },
           ],
           response_format: { type: 'json_schema', json_schema: { name: 'decision', strict: true, schema: SCHEMA } },
+          max_tokens: this.o.maxTokens,
           usage: { include: true },
         }),
         signal: AbortSignal.timeout(90_000),
       })
       const body = (await response.json()) as {
         error?: { message?: string }
-        choices?: { message?: { content?: string } }[]
+        choices?: { finish_reason?: string; message?: { content?: string } }[]
         usage?: { cost?: number; prompt_tokens?: number; completion_tokens?: number }
       }
       if (!response.ok || body.error) throw new Error(body.error?.message ?? `OpenRouter answered ${response.status}`)
-      const content = body.choices?.[0]?.message?.content
-      if (!content) throw new Error('OpenRouter returned no content')
       const usage = body.usage ?? {}
-      const costUsd = typeof usage.cost === 'number'
+      costUsd = typeof usage.cost === 'number'
         ? usage.cost
         : ((usage.prompt_tokens ?? 0) * this.o.priceInPerM + (usage.completion_tokens ?? 0) * this.o.priceOutPerM) / 1e6
+      const choice = body.choices?.[0]
+      if (choice?.finish_reason === 'length') throw new Error(`The answer was cut off at ${this.o.maxTokens} tokens`)
+      const content = choice?.message?.content
+      if (!content) throw new Error('OpenRouter returned no content')
       return { decision: parseDecision(JSON.parse(content)), source: 'astra', costUsd, latencyMs: Date.now() - started }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      return { decision: null, source: 'astra', costUsd: 0, latencyMs: Date.now() - started, error: message.slice(0, 200) }
+      return { decision: null, source: 'astra', costUsd, latencyMs: Date.now() - started, error: message.slice(0, 200) }
     }
   }
 }

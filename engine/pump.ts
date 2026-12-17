@@ -382,9 +382,10 @@ export class PumpMarket {
 
   /**
    * Armed: signs, sends and confirms. Unarmed: simulates against the live chain when a wallet is
-   * known, and sends nothing. Returns what the wallet's SOL and token balances changed by.
+   * known, and sends nothing. Returns what the wallet's SOL and token balances changed by;
+   * read is false when the transaction landed but the RPC could not say by how much.
    */
-  private async submit(instructions: TransactionInstruction[]): Promise<{ sig: string; dSol: number; dTokens: number } | null> {
+  private async submit(instructions: TransactionInstruction[]): Promise<{ sig: string; dSol: number; dTokens: number; read: boolean } | null> {
     const user = this.o.wallet
     if (!user) return null
     const tx = new Transaction().add(
@@ -412,11 +413,12 @@ export class PumpMarket {
 
     const detail = await this.conn.getTransaction(sig, { commitment: 'confirmed', maxSupportedTransactionVersion: 0 })
     const meta = detail?.meta
-    if (!meta) return { sig, dSol: 0, dTokens: 0 }
+    if (!meta) return { sig, dSol: 0, dTokens: 0, read: false }
     const mine = (list: typeof meta.postTokenBalances) =>
       Number(list?.find((b) => b.owner === user.toBase58() && b.mint === this.o.mint.toBase58())?.uiTokenAmount.amount ?? 0)
     return {
       sig,
+      read: true,
       dSol: (meta.postBalances[0] - meta.preBalances[0]) / LAMPORTS_PER_SOL,
       dTokens: (mine(meta.postTokenBalances) - mine(meta.preTokenBalances)) / this.unit,
     }
@@ -472,36 +474,35 @@ export class PumpMarket {
 
   /**
    * Claims the coin's creator fees. Returns the tank's part and the AI's part.
-   * With one wallet everything arrives in it and the AI part is only set aside in the books.
-   * With a separate AI wallet: in creator mode the engine collects everything and forwards the AI
-   * share in the same transaction; in sharing mode pump.fun pays both wallets by the coin's split.
+   * In creator mode everything arrives in the engine wallet and the AI part is set aside in the
+   * books (sendAiShare pays it out). In sharing mode pump.fun pays both wallets by the coin's split.
    */
   async claimFees(pendingSol: number): Promise<{ engineSol: number; aiSol: number; sig: string } | null> {
     const user = this.o.wallet
     if (!user || !this.o.armed) return null
     const aiShare = this.o.aiSharePct / 100
-    let instructions: TransactionInstruction[]
-    if (this.o.feeMode === 'sharing') {
-      const built = await this.pump.buildDistributeCreatorFeesInstructions(this.o.mint, { payer: user })
-      instructions = built.instructions
-    } else {
-      instructions = await this.pump.collectCoinCreatorFeeInstructions(user)
-      if (!this.oneWallet && this.o.aiWallet) {
-        instructions.push(SystemProgram.transfer({
-          fromPubkey: user,
-          toPubkey: this.o.aiWallet,
-          lamports: Math.floor(pendingSol * aiShare * LAMPORTS_PER_SOL),
-        }))
-      }
-    }
+    const instructions = this.o.feeMode === 'sharing'
+      ? (await this.pump.buildDistributeCreatorFeesInstructions(this.o.mint, { payer: user })).instructions
+      : await this.pump.collectCoinCreatorFeeInstructions(user)
     const result = await this.submit(instructions)
     if (!result) return null
-    if (this.oneWallet) {
-      const arrived = Math.max(0, result.dSol)
+    if (this.oneWallet || this.o.feeMode === 'creator') {
+      // A claim that landed but could not be read back is booked at what was waiting.
+      const arrived = result.read ? Math.max(0, result.dSol) : pendingSol
       return { engineSol: arrived * (1 - aiShare), aiSol: arrived * aiShare, sig: result.sig }
     }
-    const engineSol = Math.max(0, result.dSol)
-    const aiSol = this.o.feeMode === 'sharing' ? (engineSol * aiShare) / (1 - aiShare) : pendingSol * aiShare
-    return { engineSol, aiSol, sig: result.sig }
+    const engineSol = result.read ? Math.max(0, result.dSol) : pendingSol * (1 - aiShare)
+    return { engineSol, aiSol: (engineSol * aiShare) / (1 - aiShare), sig: result.sig }
+  }
+
+  /** Sends the AI's share to its own wallet. Throws when the transaction failed or could not be confirmed. */
+  async sendAiShare(sol: number): Promise<string | null> {
+    const user = this.o.wallet
+    const to = this.o.aiWallet
+    if (!user || !to || !this.o.armed || this.oneWallet || this.o.feeMode !== 'creator') return null
+    const result = await this.submit([
+      SystemProgram.transfer({ fromPubkey: user, toPubkey: to, lamports: Math.floor(sol * LAMPORTS_PER_SOL) }),
+    ])
+    return result?.sig ?? null
   }
 }

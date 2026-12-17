@@ -6,7 +6,7 @@ import { Out } from './Bits'
 import { CHANGE, txUrl } from './shell'
 import { Sky } from './Sky'
 
-const VERB: Record<EngineAction['kind'], string> = { buy: 'Bought', sell: 'Sold', burn: 'Burned', claim: 'Claimed fees' }
+const VERB: Record<EngineAction['kind'], string> = { buy: 'Bought', sell: 'Sold', burn: 'Burned', claim: 'Claimed fees', pay: 'Paid the AI wallet' }
 const SOURCE: Record<Thought['source'], string> = { astra: 'Astra', missed: 'No answer', fallback: 'Safe mode' }
 
 /** Writes a thought out letter by letter the moment it arrives. Thoughts that were already there appear whole. */

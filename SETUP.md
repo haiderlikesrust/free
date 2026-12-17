@@ -34,7 +34,10 @@ Do these yourself. Keys never go into chat, the repo, or any file that is commit
    engine first goes live, including the dev's own buy, are Astra's to trade and burn. Keep there
    only what Astra may use.
 
-   Optional: `AI_WALLET` sends the 20% to a second wallet instead. `FEE_MODE=sharing` is for a
+   Optional: put the public address of a second wallet in `AI_WALLET` and the 20% goes there instead.
+   It is set aside at every claim and sent each time it has reached `AI_SEND_AT_SOL` (0.1 SOL). A
+   payment that could not be confirmed is not repeated for three minutes, so it is never paid twice.
+   Topping up OpenRouter from that wallet is still up to you. `FEE_MODE=sharing` is for a
    coin whose creator fees are split on pump.fun between two wallets; with one wallet leave it out.
 4. **RPC.** Put a paid RPC URL in `RPC_URL`. The public one is rate limited.
 5. **Astra.** Put an OpenRouter key in `OPENROUTER_API_KEY`. `LIMIT_AI_DAILY_USD` caps the daily bill,

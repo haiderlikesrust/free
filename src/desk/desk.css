@@ -23,6 +23,7 @@ html.desk-page body {
   --sell: #ee6b5b;
   --burn: #f0983a;
   --claim: #4a8cf5;
+  --pay: #8b7fd6;
   --shadow: 0 1px 2px rgba(23, 25, 31, 0.04), 0 14px 34px -14px rgba(23, 25, 31, 0.1);
   --pad: clamp(16px, 3vw, 32px);
   min-height: 100dvh;
@@ -211,6 +212,7 @@ html.desk-page body {
 .desk .dot.sell { border-color: var(--sell); }
 .desk .dot.burn { border-color: var(--burn); }
 .desk .dot.claim { border-color: var(--claim); }
+.desk .dot.pay { border-color: var(--pay); }
 .desk .dot.other { border-color: #dddcd6; }
 .desk .feed .who b { color: var(--muted); font-size: 14px; font-weight: 400; }
 .desk .feed li.mine .who b { color: var(--ink); font-weight: 600; }

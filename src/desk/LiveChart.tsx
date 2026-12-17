@@ -24,8 +24,8 @@ const CARD_WIDTH = 248
 
 const UP = '#19a974'
 const DOWN = '#ef6f61'
-const KIND_COLOR: Record<EngineAction['kind'], string> = { buy: '#12a06a', sell: '#ee6b5b', burn: '#f0983a', claim: '#4a8cf5' }
-const KIND_VERB: Record<EngineAction['kind'], string> = { buy: 'Bought', sell: 'Sold', burn: 'Burned', claim: 'Claimed fees' }
+const KIND_COLOR: Record<EngineAction['kind'], string> = { buy: '#12a06a', sell: '#ee6b5b', burn: '#f0983a', claim: '#4a8cf5', pay: '#8b7fd6' }
+const KIND_VERB: Record<EngineAction['kind'], string> = { buy: 'Bought', sell: 'Sold', burn: 'Burned', claim: 'Claimed fees', pay: 'Paid the AI wallet' }
 const SOURCE_NAME: Record<EngineAction['source'], string> = { astra: 'Astra decided', order: 'Astra’s reflex', system: 'Engine' }
 
 /** A dollar label with just enough decimals to tell neighbouring grid lines apart. */

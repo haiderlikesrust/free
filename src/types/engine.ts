@@ -16,8 +16,8 @@ export interface MarketTrade {
   actor: 'trader' | 'engine'
 }
 
-export type ActionKind = 'buy' | 'sell' | 'burn' | 'claim'
-/** astra: decided in a thought. order: a standing order Astra wrote, fired by the engine. system: fee claims. */
+export type ActionKind = 'buy' | 'sell' | 'burn' | 'claim' | 'pay'
+/** astra: decided in a thought. order: a standing order Astra wrote, fired by the engine. system: fee claims, and the AI share sent to its wallet. */
 export type ActionSource = 'astra' | 'order' | 'system'
 
 /** Something the engine did on chain (or on paper), with the reason it gave. */
@@ -152,8 +152,10 @@ export interface HardLimits {
   minWakeSec: number
   maxWakeSec: number
   aiDailyBudgetUsd: number
-  /** Share of every fee claim that goes to the AI wallet, in percent. */
+  /** Share of every fee claim that is the AI's, in percent. */
   aiSharePct: number
+  /** The AI share is sent to its own wallet each time this much SOL has built up. 0: the engine sends nothing. */
+  aiSendAtSol: number
   /** Safety stop: a fall this deep from the 10-minute high pauses all buying. 0 turns it off. */
   crashPausePct: number
   crashPauseSec: number
@@ -208,8 +210,10 @@ export interface Stats {
   feesClaimedSol: number
   feesToEngineSol: number
   feesToAiSol: number
-  /** One wallet: SOL in it that is the AI's share and not the tank's. */
+  /** SOL in the engine wallet that is the AI's share and not the tank's. */
   aiReserveSol?: number
+  /** The AI's share already sent to its own wallet. */
+  aiSentSol?: number
   /** The AI share stays in the engine wallet instead of going to a second one. */
   oneWallet?: boolean
   burnedTokens: number

@@ -85,7 +85,7 @@ function Tile({ label, value, detail, tone, bar, barTone }: { label: string; val
 const BURN_MARKS = [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 7.5, 10, 15, 20, 30, 50, 75, 100]
 const pctText = (pct: number) => `${pct.toFixed(pct < 0.1 ? 4 : pct < 1 ? 3 : 2)}%`
 
-const MOVE_VERB: Record<EngineAction['kind'], string> = { buy: 'bought', sell: 'sold', burn: 'burned', claim: 'claimed fees' }
+const MOVE_VERB: Record<EngineAction['kind'], string> = { buy: 'bought', sell: 'sold', burn: 'burned', claim: 'claimed fees', pay: 'paid the AI wallet' }
 const MOVE_WHO: Record<EngineAction['source'], string> = { astra: 'Astra', order: 'Astra’s reflex', system: 'Engine' }
 
 type Row = { key: string; t: number; move?: EngineAction; trade?: MarketTrade }
@@ -212,7 +212,7 @@ function Limits({ limits, stats, rejections }: { limits: HardLimits; stats: Stat
             <li>It cannot trade against itself: the opposite trade needs the price to move {limits.minReversalPct}% first.</li>
             <li>Selling stays limited: one sell is at most {limits.maxSellPctOfTank}% of the tank and moves the price at most {limits.maxSellImpactPct}%.</li>
             {limits.noSellBelowCost && <li>It never sells below its own average cost.</li>}
-            <li>{limits.aiSharePct}% of every fee claim {stats.oneWallet ? 'is set aside to pay' : 'pays'} for the AI. The other {100 - limits.aiSharePct}% is the tank.</li>
+            <li>{limits.aiSharePct}% of every fee claim {stats.oneWallet ? 'is set aside to pay' : 'pays'} for the AI{limits.aiSendAtSol > 0 && `, sent to its own wallet each time it reaches ${limits.aiSendAtSol} SOL`}. The other {100 - limits.aiSharePct}% is the tank.</li>
           </ul>
         </div>
         <div className="limits-col stops">
@@ -414,7 +414,7 @@ export default function Desk() {
       <Mind thoughts={state.thoughts} actions={state.actions} stats={stats} model={state.model} solUsd={k} live={live} />
 
       <section className="tiles">
-        <Tile label="Creator fees claimed" value={<Money value={stats.feesClaimedSol * k} />} detail={`${usd(stats.pendingFeesSol * k)} waiting · ${usd(stats.feesToAiSol * k)} ${stats.oneWallet ? 'set aside for the AI' : 'paid to the AI wallet'}`} />
+        <Tile label="Creator fees claimed" value={<Money value={stats.feesClaimedSol * k} />} detail={`${usd(stats.pendingFeesSol * k)} waiting · ${usd(stats.feesToAiSol * k)} ${stats.oneWallet || limits.aiSendAtSol > 0 ? 'set aside for the AI' : 'paid to the AI wallet'}${limits.aiSendAtSol > 0 ? ` (${usd((stats.aiSentSol ?? 0) * k)} sent)` : ''}`} />
         <Tile label="Tank" value={<Money value={stats.tankValueSol * k} />} detail={`${usd((stats.spendableSol ?? 0) * k)} to spend · ${stats.inventoryPct.toFixed(0)}% in ${unit} (${compact(stats.tankTokens)})`} bar={stats.inventoryPct} />
         <Tile label="Burned" value={pctText(stats.burnedPct)} detail={`${compact(stats.burnedTokens)} ${unit} gone for good · next mark ${nextMark}% of supply`} tone="burn" bar={(stats.burnedPct / nextMark) * 100} barTone="burn" />
         <Tile label="Astra’s bill" value={<Money value={stats.aiSpendUsd} />} detail={`${stats.aiCalls} thought${stats.aiCalls === 1 ? '' : 's'} · ${usd(stats.aiSpendTodayUsd)} of ${usd(limits.aiDailyBudgetUsd)} today`} bar={limits.aiDailyBudgetUsd > 0 ? (stats.aiSpendTodayUsd / limits.aiDailyBudgetUsd) * 100 : 0} />

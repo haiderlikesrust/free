@@ -41,6 +41,18 @@ class FakeMarket {
   async buy(sol: number) { if (this.failBuys) throw new Error('simulated send failure'); const q = this.quoteBuy(sol); return { sol, tokens: q.tokens, price: sol / q.tokens, sig: '' } }
   async sell(tokens: number) { const q = this.quoteSell(tokens); return { sol: q.sol, tokens, price: q.sol / tokens, sig: '' } }
   async burn() { return '' }
+  /** Payments to the AI wallet. lost: it lands but is never confirmed. fail: it does not land. */
+  sent: number[] = []
+  tries = 0
+  sendMode: 'ok' | 'lost' | 'fail' = 'ok'
+  async sendAiShare(sol: number) {
+    this.tries += 1
+    if (this.sendMode === 'fail') throw new Error('simulated send failure')
+    this.sent.push(sol)
+    this.wallet.sol -= sol
+    if (this.sendMode === 'lost') throw new Error('simulated lost confirmation')
+    return 'sig'
+  }
   async claimFees() {
     if (!this.fees) return null
     const total = this.fees
@@ -52,13 +64,13 @@ class FakeMarket {
 
 const LIMITS: HardLimits = {
   reserveSol: 0.05, maxSellPctOfTank: 20, maxSellImpactPct: 2, hourlySellX: 1, minReversalPct: 1.5, reversalWindowSec: 300,
-  noSellBelowCost: true, maxTradesPerMin: 6, maxStandingOrders: 6, minWakeSec: 1, maxWakeSec: 1, aiDailyBudgetUsd: 1000, aiSharePct: 20,
+  noSellBelowCost: true, maxTradesPerMin: 6, maxStandingOrders: 6, minWakeSec: 1, maxWakeSec: 1, aiDailyBudgetUsd: 1000, aiSharePct: 20, aiSendAtSol: 0,
   crashPausePct: 35, crashPauseSec: 900, dailyLossPct: 25,
 }
 const decide = (d: Partial<Decision>): Decision => ({ stance: 'Test', style: 'test', thinking: 't', actions: [], standing_orders: [], reuse_saved: false, wake_on_move_pct: 25, next_wake_sec: 1, note_to_self: '', textIssues: [], ...d })
 
 /** The brain answers with whatever the test queued; with nothing queued it keeps the running strategy as saved. */
-function make(name: string, o: { armed?: boolean; claimEverySec?: number } = {}) {
+function make(name: string, o: { armed?: boolean; claimEverySec?: number; aiSendAtSol?: number; aiRetryMs?: number } = {}) {
   const market = new FakeMarket()
   const queue: Decision[] = []
   const briefings: Briefing[] = []
@@ -74,9 +86,9 @@ function make(name: string, o: { armed?: boolean; claimEverySec?: number } = {})
     t.stance = d.stance
     return { decision: d, source: 'astra' as const, costUsd: 0.001, latencyMs: 1 }
   } }
-  t.engine = new Engine(market as never, brain as never, { usd: 100, change1hPct: null, change24hPct: null } as never, LIMITS, {
+  t.engine = new Engine(market as never, brain as never, { usd: 100, change1hPct: null, change24hPct: null } as never, { ...LIMITS, aiSendAtSol: o.aiSendAtSol ?? 0 }, {
     armed: o.armed ?? false, coinName: 'T', ticker: 'T', mint: name, model: 'test', walletAddress: '', aiWalletAddress: '', rehearsalTankSol: 5, rehearsalFeesSolPerHour: 0,
-    minClaimSol: 1, claimEverySec: o.claimEverySec ?? 3600, pollMs: 25, stateFile: `${DIR}/${name}.json`,
+    aiRetryMs: o.aiRetryMs, minClaimSol: 0.1, claimEverySec: o.claimEverySec ?? 3600, pollMs: 25, stateFile: `${DIR}/${name}.json`,
   })
   return t
 }
@@ -291,9 +303,58 @@ async function oneWallet() {
   check('one wallet: taking out more than the reserve shrinks the tank without counting as a trading loss', near(s.aiReserveSol ?? 0, 0) && near(s.tankSol, 2.35) && near(s.pnlSol, 0) && s.stops.length === 0, `reserve ${s.aiReserveSol} tank ${s.tankSol} pnl ${s.pnlSol}`)
 }
 
+/** Two wallets: the AI's share builds up and is sent once it reaches the mark, and never twice. */
+async function aiWallet() {
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.002
+  const a = make('ai-wallet', { armed: true, claimEverySec: 0.1, aiSendAtSol: 0.1 })
+  a.market.wallet = { sol: 2, tokens: 0 }
+  await a.engine.start()
+  a.market.fees = 0.3
+  await until(() => near(a.snap().stats.aiReserveSol ?? 0, 0.06))
+  await sleep(500)
+  let s = a.snap().stats
+  check('AI wallet: 0.06 SOL is under the mark, so it is set aside and not sent', a.market.tries === 0 && near(s.aiReserveSol ?? 0, 0.06) && near(s.tankSol, 2.24), `tries ${a.market.tries} reserve ${s.aiReserveSol} tank ${s.tankSol}`)
+  a.market.fees = 0.2
+  await until(() => a.snap().actions.some((x) => x.kind === 'pay'))
+  await sleep(500)
+  s = a.snap().stats
+  check('AI wallet: at 0.1 SOL all of it is sent, once, and the tank is untouched', a.market.sent.length === 1 && near(a.market.sent[0], 0.1) && near(s.aiReserveSol ?? 0, 0) && near(s.aiSentSol ?? 0, 0.1) && near(s.tankSol, 2.4) && near(s.pnlSol, 0), `sent ${a.market.sent} reserve ${s.aiReserveSol} tank ${s.tankSol} pnl ${s.pnlSol}`)
+
+  const b = make('ai-lost', { armed: true, claimEverySec: 0.1, aiSendAtSol: 0.1 })
+  b.market.wallet = { sol: 2, tokens: 0 }
+  b.market.sendMode = 'lost'
+  await b.engine.start()
+  b.market.fees = 1
+  await until(() => b.market.tries > 0)
+  b.market.sendMode = 'ok'
+  // The books on disk right after the send: what a server that crashed here would start from.
+  const c = make('ai-lost', { armed: true, claimEverySec: 0.1, aiSendAtSol: 0.1 })
+  c.market.wallet = { ...b.market.wallet }
+  await c.engine.start()
+  await until(() => near(b.snap().stats.aiReserveSol ?? 0, 0) && near(c.snap().stats.aiReserveSol ?? 0, 0), 20_000)
+  s = b.snap().stats
+  check('AI wallet: a payment that landed without a confirmation is not sent again', b.market.tries === 1 && near(s.aiReserveSol ?? 0, 0) && near(s.tankSol, 2.8) && near(s.pnlSol, 0), `tries ${b.market.tries} reserve ${s.aiReserveSol} tank ${s.tankSol} pnl ${s.pnlSol}`)
+  s = c.snap().stats
+  check('AI wallet: a server that restarts right after that payment does not send it again', c.market.tries === 0 && near(s.aiReserveSol ?? 0, 0) && near(s.tankSol, 2.8), `tries ${c.market.tries} reserve ${s.aiReserveSol} tank ${s.tankSol}`)
+
+  const d = make('ai-fail', { armed: true, claimEverySec: 0.1, aiSendAtSol: 0.1, aiRetryMs: 1500 })
+  d.market.wallet = { sol: 2, tokens: 0 }
+  d.market.sendMode = 'fail'
+  await d.engine.start()
+  d.market.fees = 1
+  await until(() => d.market.tries > 0)
+  await sleep(700)
+  const early = d.market.tries
+  d.market.sendMode = 'ok'
+  await until(() => d.market.sent.length > 0)
+  await sleep(400)
+  s = d.snap().stats
+  check('AI wallet: a payment that failed waits, then is sent once', early === 1 && d.market.sent.length === 1 && near(d.market.sent[0], 0.2) && near(s.aiReserveSol ?? 0, 0) && near(s.tankSol, 2.8), `early ${early} sent ${d.market.sent} reserve ${s.aiReserveSol} tank ${s.tankSol}`)
+}
+
 const quiet = console.error
 console.error = () => {}
-await Promise.all([lossStop(), crashStop(), failures(), missed(), reflexes(), stale(), handOver(), oneWallet()])
+await Promise.all([lossStop(), crashStop(), failures(), missed(), reflexes(), stale(), handOver(), oneWallet(), aiWallet()])
 console.error = quiet
 let bad = 0
 for (const [name, ok, detail] of results) { if (!ok) bad += 1; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : `\n      ${detail}`}`) }

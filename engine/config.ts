@@ -76,13 +76,14 @@ export const config = {
   /** The wallet the engine trades from. Without a key it is only watched. */
   wallet: keypair?.publicKey ?? pubkey('ENGINE_WALLET'),
   /**
-   * Where the AI share of every fee claim goes. Left out, it is the engine wallet itself: one
-   * wallet, and the share is set aside inside it instead of being sent anywhere.
+   * Where the AI share of the fees goes. Left out, it is the engine wallet itself: one wallet,
+   * and the share is set aside inside it instead of being sent anywhere.
    */
   aiWallet: pubkey('AI_WALLET') ?? keypair?.publicKey ?? pubkey('ENGINE_WALLET'),
   /**
    * creator (default): the engine wallet is the coin's creator (the dev wallet) and claims the
-   *          creator fees itself. With a separate AI_WALLET it forwards the AI share in the claim.
+   *          creator fees itself. With a separate AI_WALLET it sets the AI share aside and sends it
+   *          there each time it has reached limits.aiSendAtSol.
    * sharing: the coin has a fee split set on pump.fun that names the engine and AI wallets
    *          (80/20, locked); the engine only triggers the payout.
    */
@@ -94,6 +95,8 @@ export const config = {
   /** USD per million tokens, used only when the API does not report a cost. */
   priceInPerM: num('ASTRA_PRICE_IN', 8),
   priceOutPerM: num('ASTRA_PRICE_OUT', 40),
+  /** Without a cap OpenRouter holds credit for the model's longest possible answer, about $5 a call. */
+  maxTokens: Math.max(2000, Math.round(num('ASTRA_MAX_TOKENS', 10_000))),
   port: num('PORT', 8787),
   /** 127.0.0.1 on a desk machine; 0.0.0.0 in a container, where the proxy reaches it from outside. */
   host: env.HOST ?? '127.0.0.1',
@@ -114,6 +117,9 @@ export const config = {
   rehearsalFeesSolPerHour: num('REHEARSAL_FEES_SOL_PER_HOUR', 0),
 }
 
+/** Only a separate AI wallet is paid by the engine. With a fee split on pump.fun, pump.fun pays it. */
+const paysAiWallet = config.feeMode === 'creator' && config.aiWallet !== null && config.wallet !== null && !config.aiWallet.equals(config.wallet)
+
 /**
  * Read once at start. Nothing the model outputs can change these.
  * There is no limit on how much Astra buys or burns: only the reserve stays behind.
@@ -133,6 +139,7 @@ export const limits: HardLimits = {
   maxWakeSec: num('LIMIT_MAX_WAKE_SEC', 900),
   aiDailyBudgetUsd: num('LIMIT_AI_DAILY_USD', 10),
   aiSharePct: 20,
+  aiSendAtSol: paysAiWallet ? Math.max(0.01, num('AI_SEND_AT_SOL', 0.1)) : 0,
   crashPausePct: num('STOP_CRASH_PCT', 35),
   crashPauseSec: num('STOP_CRASH_PAUSE_SEC', 900),
   dailyLossPct: num('STOP_DAILY_LOSS_PCT', 25),

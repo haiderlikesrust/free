@@ -31,6 +31,7 @@ function makeEngine(coin: PublicKey) {
     model: config.model,
     priceInPerM: config.priceInPerM,
     priceOutPerM: config.priceOutPerM,
+    maxTokens: config.maxTokens,
   })
 
   const solPrice = new SolPrice()
@@ -108,7 +109,7 @@ try {
     server.setState('starting')
     await ready
     const wallet = config.wallet?.toBase58() ?? ''
-    console.log(`[engine] ${market.oneWallet ? 'one wallet: the AI share of the fees is set aside in it' : 'the AI share of the fees goes to a second wallet'}`)
+    console.log(`[engine] ${market.oneWallet ? 'one wallet: the AI share of the fees is set aside in it' : limits.aiSendAtSol > 0 ? `the AI share of the fees is sent to ${config.aiWallet?.toBase58()} each time it reaches ${limits.aiSendAtSol} SOL` : 'the AI share of the fees goes to a second wallet'}`)
     if (config.feeMode === 'creator' && wallet && market.coinCreator && market.coinCreator !== wallet) {
       console.error(`[engine] WARNING: this wallet is not the coin's creator (${market.coinCreator}). It cannot claim the coin's creator fees.`)
     }
