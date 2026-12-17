@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { Snapshot, StreamEvent } from '@/types/engine'
+import type { NotLaunched, Snapshot, StreamEvent } from '@/types/engine'
 
 /** Set when the page is built (vite.config.ts). 'dev' when running from source. */
 declare const __BUILD_ID__: string
@@ -40,6 +40,8 @@ function apply(state: Snapshot, event: StreamEvent): Snapshot {
 /** Live state of the engine: one snapshot, then a stream of what changes. Read-only. */
 export function useEngine() {
   const [state, setState] = useState<Snapshot | null>(null)
+  // Set while the server has no coin to run. There is no stream then: the page asks again now and then.
+  const [notLaunched, setNotLaunched] = useState<NotLaunched | null>(null)
   const [connected, setConnected] = useState(false)
   // True once a first attempt to reach the server has failed. Until then the page is only loading.
   const [unreachable, setUnreachable] = useState(false)
@@ -53,7 +55,7 @@ export function useEngine() {
       try {
         const response = await fetch('/api/snapshot')
         if (!response.ok) throw new Error('engine not reachable')
-        const snapshot = (await response.json()) as Snapshot
+        const snapshot = (await response.json()) as Snapshot | NotLaunched
         if (stopped) return
         // The server was updated while this page was open: load the new page, once, so old code
         // never reads data shaped for the new one.
@@ -62,6 +64,14 @@ export function useEngine() {
           window.location.reload()
           return
         }
+        if ('launched' in snapshot) {
+          setState(null)
+          setNotLaunched(snapshot)
+          setUnreachable(false)
+          retry = window.setTimeout(connect, 10_000)
+          return
+        }
+        setNotLaunched(null)
         setState(snapshot)
         setConnected(true)
         setUnreachable(false)
@@ -91,5 +101,5 @@ export function useEngine() {
     }
   }, [])
 
-  return { state, connected, unreachable, local: __BUILD_ID__ === 'dev' }
+  return { state, notLaunched, connected, unreachable, local: __BUILD_ID__ === 'dev' }
 }

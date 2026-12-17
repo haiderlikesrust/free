@@ -1,13 +1,15 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { extname, join, normalize, resolve, sep } from 'node:path'
+import type { HardLimits, NotLaunched } from '../src/types/engine.ts'
 import type { Engine } from './engine.ts'
 
 /**
  * standby: waiting for the running server to hand over the engine (an update in progress).
  * starting: owns the engine, reading the chain. active: trading. stopping: handing over.
+ * waiting: no coin is set, so there is no engine; the desk says the coin has not launched.
  */
-export type ServerState = 'standby' | 'starting' | 'active' | 'stopping'
+export type ServerState = 'standby' | 'starting' | 'active' | 'waiting' | 'stopping'
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -36,6 +38,9 @@ export interface ServeOptions {
   staticDir: string
   build: string
   mode: 'live' | 'unarmed'
+  /** What the How it works page shows before there is an engine to ask. */
+  limits: HardLimits
+  model: string
 }
 
 export interface DeskServer {
@@ -64,7 +69,7 @@ export function serve(o: ServeOptions): DeskServer {
   /** The engine once this server is active; null if the hand-over takes too long or the client leaves. */
   const whenActive = (req: IncomingMessage): Promise<Engine | null> => {
     if (state === 'active' && engine) return Promise.resolve(engine)
-    if (state === 'stopping') return Promise.resolve(null)
+    if (state === 'stopping' || state === 'waiting') return Promise.resolve(null)
     return new Promise((done) => {
       const finish = (value: Engine | null) => {
         clearTimeout(timer)
@@ -109,13 +114,14 @@ export function serve(o: ServeOptions): DeskServer {
     if (url.pathname === '/api/health') {
       // A standby is healthy: that is what lets the old version be stopped. An active server is
       // healthy while its loop keeps turning.
-      const ok = state === 'standby' || state === 'starting' || (state === 'active' && engine !== null && engine.alive)
+      const ok = state === 'standby' || state === 'starting' || state === 'waiting' || (state === 'active' && engine !== null && engine.alive)
       return json(res, ok ? 200 : 503, { ok, state, mode: o.mode, build: o.build })
     }
 
     if (url.pathname === '/api/snapshot') {
       return void whenActive(req).then((ready) => {
         if (res.destroyed) return
+        if (state === 'waiting') return json(res, 200, { launched: false, limits: o.limits, model: o.model, mode: o.mode, build: o.build } satisfies NotLaunched)
         if (!ready) return json(res, 503, { error: 'starting, try again' })
         json(res, 200, { ...ready.snapshot(), build: o.build })
       })
@@ -145,7 +151,7 @@ export function serve(o: ServeOptions): DeskServer {
   return {
     setState(next) {
       state = next
-      if (state === 'active' || state === 'stopping') for (const ready of [...waiters]) ready()
+      if (state === 'active' || state === 'waiting' || state === 'stopping') for (const ready of [...waiters]) ready()
     },
     attach(running) {
       engine = running

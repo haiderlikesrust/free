@@ -9,9 +9,10 @@ import type { Bar, CoinInfo, EngineAction, HardLimits, MarketTrade, Rejection, S
 import { BRAND } from './brand'
 import { LiveChart } from './LiveChart'
 import { Logo } from './Logo'
-import { CopyButton, Out } from './Bits'
+import { CopyButton, Out, XLink } from './Bits'
 import { Mind } from './Mind'
 import { Sky } from './Sky'
+import { Soon } from './Soon'
 import { ago, clock, compact, shortAddress, sol, span, usd } from './format'
 import { CHANGE, accountUrl, pageTitle, pumpUrl, tokenUrl, txUrl, useDeskPage, useEased, useScrolled, useTick } from './shell'
 
@@ -310,11 +311,13 @@ function Proof({ coin, wallets, stats, live }: { coin: CoinInfo; wallets: { engi
 }
 
 export default function Desk() {
-  const { state, connected, unreachable, local } = useEngine()
+  const { state, notLaunched, connected, unreachable, local } = useEngine()
   const [copied, setCopied] = useState(false)
   // The header is see-through at the top of the page and frosted once content slides under it.
   const scrolled = useScrolled()
   useDeskPage(pageTitle())
+
+  if (notLaunched) return <Soon />
 
   if (!state) {
     // Still fetching the first snapshot: only the mark, no message. A message here would flash on every visit.
@@ -374,6 +377,7 @@ export default function Desk() {
         <Link to="/" className="brand" aria-label={`${BRAND.name}, home`}><Logo /><strong>{BRAND.name}</strong><span>{BRAND.tagline}</span></Link>
         <div className="top-right">
           <Link to="/how" className="nav-link"><CircleHelp size={15} aria-hidden="true" /><span>How it works</span></Link>
+          <XLink />
           {!connected && <span className="chip warn">Reconnecting…</span>}
           <span className={`chip ${live ? 'live' : 'warn'}`} title={live ? 'Transactions are being sent' : 'Transactions are simulated against the live chain. None is sent.'}>
             <i />{live ? 'Live' : <>Unarmed<span className="more"> · nothing is sent</span></>}
@@ -440,6 +444,7 @@ export default function Desk() {
           {state.wallets.engine && <Out href={accountUrl(state.wallets.engine)}>Wallet {shortAddress(state.wallets.engine)}</Out>}
           {!stats.oneWallet && state.wallets.ai && state.wallets.ai !== state.wallets.engine && <Out href={accountUrl(state.wallets.ai)}>AI wallet {shortAddress(state.wallets.ai)}</Out>}
           <Out href={pumpUrl(coin.mint)}>{ticker} on pump.fun</Out>
+          <Out href={`https://x.com/${BRAND.x}`}>@{BRAND.x} on X</Out>
           <span className="num">SOL {k ? usd(k) : '—'}{stats.oneWallet ? ` · AI reserve ${usd((stats.aiReserveSol ?? 0) * k)}` : ''}</span>
         </nav>
         <p>{BRAND.name} trades with the coin’s own creator fees. Its trades are automated market making, not demand from buyers. Not financial advice.</p>

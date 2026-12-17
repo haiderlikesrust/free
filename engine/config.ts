@@ -51,7 +51,9 @@ function loadKeypair(): Keypair | null {
 
 const keypair = loadKeypair()
 const armed = env.ARMED === 'true'
-if (armed && !keypair) throw new Error('ARMED=true needs PRIVATE_KEY')
+/** Empty until the coin has launched: the server then runs without an engine and the desk says so. */
+const mint = pubkey('MINT')
+if (armed && mint && !keypair) throw new Error('ARMED=true needs PRIVATE_KEY')
 
 /** Which build this is. An open page that sees a different one reloads itself. */
 function buildId(): string {
@@ -62,9 +64,6 @@ function buildId(): string {
     return 'dev'
   }
 }
-
-const mint = pubkey('MINT')
-if (!mint) throw new Error('MINT is required: the pump.fun coin this engine makes the market for')
 
 export const config = {
   mint,

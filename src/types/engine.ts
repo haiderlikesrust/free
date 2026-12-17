@@ -244,6 +244,15 @@ export interface CoinInfo {
   mint: string
 }
 
+/** What the server answers instead of a snapshot while no coin is set. */
+export interface NotLaunched {
+  launched: false
+  limits: HardLimits
+  model: string
+  mode: 'live' | 'unarmed'
+  build?: string
+}
+
 export interface Snapshot {
   /** Which build the server is. A page built from another one reloads itself. */
   build?: string

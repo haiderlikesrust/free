@@ -5,7 +5,7 @@ import '@fontsource-variable/geist'
 import '@fontsource-variable/geist-mono'
 import { useEngine } from '@/hooks/use-engine'
 import type { HardLimits } from '@/types/engine'
-import { CopyButton, Out } from './Bits'
+import { CopyButton, Out, XLink } from './Bits'
 import { BRAND } from './brand'
 import { usd } from './format'
 import { Logo } from './Logo'
@@ -65,7 +65,7 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
 }
 
 export default function How() {
-  const { state } = useEngine()
+  const { state, notLaunched } = useEngine()
   const scrolled = useScrolled()
   const current = useCurrentSection()
   useDeskPage(pageTitle('How it works'))
@@ -77,11 +77,11 @@ export default function How() {
     else window.scrollTo(0, 0)
   }, [])
 
-  const L = state?.limits ?? DEFAULTS
+  const L = state?.limits ?? notLaunched?.limits ?? DEFAULTS
   const live = state?.stats.mode === 'live'
   const oneWallet = state?.stats.oneWallet ?? true
   const ticker = state?.coin.ticker ? `$${state.coin.ticker}` : 'the coin'
-  const model = state?.model ?? 'Astra'
+  const model = state?.model ?? notLaunched?.model ?? 'Astra'
   const tankShare = 100 - L.aiSharePct
   const wallet = state?.wallets.engine ?? ''
   const mint = state?.coin.mint ?? ''
@@ -91,6 +91,7 @@ export default function How() {
       <header className={`top ${scrolled ? 'scrolled' : ''}`}>
         <Link to="/" className="brand" aria-label={`${BRAND.name}, home`}><Logo /><strong>{BRAND.name}</strong><span>{BRAND.tagline}</span></Link>
         <div className="top-right">
+          <XLink />
           <Link to="/" className="btn"><ArrowLeft size={15} aria-hidden="true" />Live desk</Link>
         </div>
       </header>
@@ -100,7 +101,7 @@ export default function How() {
         <span className="label">How it works</span>
         <h1>A market maker that pays for itself, thinks for itself, and shows its reasons.</h1>
         <p>
-          {BRAND.name} is a program that runs one coin’s market, {ticker}, around the clock. It is funded only by the fees the coin
+          {BRAND.name} is a program that runs one coin’s market{state ? `, ${ticker},` : ''} around the clock. It is funded only by the fees the coin
           already earns. An AI model called Astra decides what to do with that money. Rules written in code decide what Astra is
           allowed to do. Every move is shown on the live desk with the reason Astra gave for it.
         </p>
@@ -110,7 +111,9 @@ export default function How() {
             ? live
               ? 'Right now it is live: transactions are being sent. The numbers on this page are read from the running engine.'
               : 'Right now it is unarmed: every move is built and simulated against the real chain, and nothing is sent. The numbers on this page are read from the running engine.'
-            : 'The numbers on this page are the engine’s defaults until it answers.'}
+            : notLaunched
+              ? 'The coin hasn’t launched yet, so nothing is trading. The numbers on this page are the rules the engine will start with.'
+              : 'The numbers on this page are the engine’s defaults until it answers.'}
         </p>
       </section>
 
@@ -346,7 +349,7 @@ export default function How() {
             <h2>Check it yourself</h2>
             <p>You do not have to take the desk’s word for anything. Everything it shows can be checked against the chain.</p>
             <ul className="plain">
-              <li><b>Every move has a transaction.</b> {live ? 'Each claim, buy, sell and burn on the desk links to it on Solscan.' : 'While it is unarmed, moves are simulated and marked as such, so there is nothing to link yet. Once it is live, each claim, buy, sell and burn links to its transaction on Solscan.'}</li>
+              <li><b>Every move has a transaction.</b> {live ? 'Each claim, buy, sell and burn on the desk links to it on Solscan.' : notLaunched ? 'The coin hasn’t launched yet, so there is nothing to link. Once it trades live, each claim, buy, sell and burn links to its transaction on Solscan.' : 'While it is unarmed, moves are simulated and marked as such, so there is nothing to link yet. Once it is live, each claim, buy, sell and burn links to its transaction on Solscan.'}</li>
               <li><b>The wallet is public.</b> Its balance, its token holdings and its full history are open to anyone.</li>
               <li><b>Burns are real.</b> A burn lowers the coin’s total supply, which you can read on the coin’s page.</li>
             </ul>
@@ -430,6 +433,7 @@ export default function How() {
           <Link to="/">Live desk</Link>
           {wallet && <Out href={accountUrl(wallet)}>Wallet on Solscan</Out>}
           {mint && <Out href={pumpUrl(mint)}>{ticker} on pump.fun</Out>}
+          <Out href={`https://x.com/${BRAND.x}`}>@{BRAND.x} on X</Out>
         </nav>
         <p>{BRAND.name} trades with the coin’s own creator fees. Its trades are automated market making, not demand from buyers. Not financial advice.</p>
       </footer>

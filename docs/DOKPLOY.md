@@ -92,6 +92,7 @@ Keep there only what Astra may use.
 - **Never point two apps at `freewill-data`.** They would take turns owning one engine's memory.
 - **Changing settings needs a redeploy.** Settings are read when the server starts, and the redeploy goes through the same hand-over.
 - **State changes must be additive.** After a rollback the previous version reads the state the new one saved; the engine fills in fields it does not find and ignores ones it does not know.
+- **No `MINT`, no engine.** Leave it empty (or remove it) and redeploy: nothing trades, armed or not, and the site says the coin hasn't launched yet. `/api/health` shows `"state": "waiting"`.
 - **Switching `ARMED` or `MINT` starts a fresh memory.** The saved state belongs to one coin in one mode.
 
 Reference: [Dokploy zero downtime](https://docs.dokploy.com/docs/core/applications/zero-downtime), [Dokploy advanced settings](https://docs.dokploy.com/docs/core/applications/advanced).
