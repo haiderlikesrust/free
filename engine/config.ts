@@ -141,6 +141,6 @@ export const limits: HardLimits = {
   aiSharePct: 20,
   aiSendAtSol: paysAiWallet ? Math.max(0.01, num('AI_SEND_AT_SOL', 0.1)) : 0,
   crashPausePct: num('STOP_CRASH_PCT', 35),
-  crashPauseSec: num('STOP_CRASH_PAUSE_SEC', 900),
+  crashPauseSec: num('STOP_CRASH_PAUSE_SEC', 180),
   dailyLossPct: num('STOP_DAILY_LOSS_PCT', 25),
 }

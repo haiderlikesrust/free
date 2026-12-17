@@ -135,7 +135,7 @@ export class Engine {
   private crashDetail = ''
   private day = { date: '', startTrading: 0, peakValue: 0 }
   private lossStopDate = ''
-  private announced = new Set<SafetyStop['key']>()
+  private announced = new Map<SafetyStop['key'], string>()
 
   private holders: { top10Pct: number; largestPct: number; poolPct: number; ownPct: number; t: number } | null = null
   private holdersNextAt = 0
@@ -452,13 +452,21 @@ export class Engine {
     const active = this.stops(now)
     for (const stop of active) {
       if (this.announced.has(stop.key)) continue
-      this.announced.add(stop.key)
+      this.announced.set(stop.key, stop.title)
       this.reject('system', stop.key === 'crash' ? 'keep buying' : stop.key === 'loss' ? 'keep buying to hold' : 'keep trading', stop.title, stop.detail)
       // Astra should know as soon as its budget allows.
       this.wakeReason = `A safety stop tripped: ${stop.title}`
       this.nextWakeAt = Math.min(this.nextWakeAt, now + 1000)
     }
-    for (const key of [...this.announced]) if (!active.some((stop) => stop.key === key)) this.announced.delete(key)
+    for (const [key, title] of [...this.announced]) {
+      if (active.some((stop) => stop.key === key)) continue
+      this.announced.delete(key)
+      // It was asleep because it could not act. Now it can, so it does not sleep on until its alarm.
+      // A short gap in the market data is not worth a thought of its own.
+      if (key === 'stale') continue
+      this.wakeReason = `A safety stop lifted: ${title}`
+      this.nextWakeAt = Math.min(this.nextWakeAt, now + Math.max(1000, this.thoughtWaitMs(now)))
+    }
   }
 
   /** The stops tripped right now. */
@@ -1018,6 +1026,8 @@ export class Engine {
 
   private async think(trigger: string): Promise<void> {
     this.thinking = true
+    // Whatever was waiting to be told is in this briefing.
+    this.wakeReason = null
     this.emit({ type: 'stats', stats: this.stats() })
     try {
       const briefing = this.briefing(trigger)
@@ -1064,6 +1074,8 @@ export class Engine {
       const wake = Math.max(asked, Math.ceil(this.thoughtWaitMs(now) / 1000))
       this.paced = wake > asked
       this.nextWakeAt = now + wake * 1000
+      // A stop that tripped or lifted while it was thinking was not in its briefing.
+      if (this.wakeReason) this.nextWakeAt = Math.min(this.nextWakeAt, now + Math.max(1000, this.thoughtWaitMs(now)))
       this.stance = decision.stance
       this.style = decision.style
       if (decision.note_to_self) {

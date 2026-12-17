@@ -16,7 +16,7 @@ import { accountUrl, pageTitle, pumpUrl, tokenUrl, useDeskPage, useScrolled } fr
 const DEFAULTS: HardLimits = {
   reserveSol: 0.05, maxSellPctOfTank: 20, maxSellImpactPct: 2, hourlySellX: 1, minReversalPct: 1.5, reversalWindowSec: 300,
   noSellBelowCost: true, maxTradesPerMin: 6, maxStandingOrders: 6, minWakeSec: 15, maxWakeSec: 900, aiDailyBudgetUsd: 10,
-  aiSharePct: 20, aiSendAtSol: 0, crashPausePct: 35, crashPauseSec: 900, dailyLossPct: 25,
+  aiSharePct: 20, aiSendAtSol: 0, crashPausePct: 35, crashPauseSec: 180, dailyLossPct: 25,
 }
 
 /** A length of time written out: 15 seconds, 5 minutes, 1 hour. */

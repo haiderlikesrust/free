@@ -70,7 +70,7 @@ const LIMITS: HardLimits = {
 const decide = (d: Partial<Decision>): Decision => ({ stance: 'Test', style: 'test', thinking: 't', actions: [], standing_orders: [], reuse_saved: false, wake_on_move_pct: 25, next_wake_sec: 1, note_to_self: '', textIssues: [], ...d })
 
 /** The brain answers with whatever the test queued; with nothing queued it keeps the running strategy as saved. */
-function make(name: string, o: { armed?: boolean; claimEverySec?: number; aiSendAtSol?: number; aiRetryMs?: number } = {}) {
+function make(name: string, o: { armed?: boolean; claimEverySec?: number; aiSendAtSol?: number; aiRetryMs?: number; crashPauseSec?: number; maxWakeSec?: number } = {}) {
   const market = new FakeMarket()
   const queue: Decision[] = []
   const briefings: Briefing[] = []
@@ -86,7 +86,7 @@ function make(name: string, o: { armed?: boolean; claimEverySec?: number; aiSend
     t.stance = d.stance
     return { decision: d, source: 'astra' as const, costUsd: 0.001, latencyMs: 1 }
   } }
-  t.engine = new Engine(market as never, brain as never, { usd: 100, change1hPct: null, change24hPct: null } as never, { ...LIMITS, aiSendAtSol: o.aiSendAtSol ?? 0 }, {
+  t.engine = new Engine(market as never, brain as never, { usd: 100, change1hPct: null, change24hPct: null } as never, { ...LIMITS, aiSendAtSol: o.aiSendAtSol ?? 0, crashPauseSec: o.crashPauseSec ?? LIMITS.crashPauseSec, maxWakeSec: o.maxWakeSec ?? LIMITS.maxWakeSec }, {
     armed: o.armed ?? false, coinName: 'T', ticker: 'T', mint: name, model: 'test', walletAddress: '', aiWalletAddress: '', rehearsalTankSol: 5, rehearsalFeesSolPerHour: 0,
     aiRetryMs: o.aiRetryMs, minClaimSol: 0.1, claimEverySec: o.claimEverySec ?? 3600, pollMs: 25, stateFile: `${DIR}/${name}.json`,
   })
@@ -352,9 +352,30 @@ async function aiWallet() {
   check('AI wallet: a payment that failed waits, then is sent once', early === 1 && d.market.sent.length === 1 && near(d.market.sent[0], 0.2) && near(s.aiReserveSol ?? 0, 0) && near(s.tankSol, 2.8), `early ${early} sent ${d.market.sent} reserve ${s.aiReserveSol} tank ${s.tankSol}`)
 }
 
+/** Astra may sleep through a pause it cannot act in, but not past the end of it. */
+async function liftedStop() {
+  const t = make('lift', { crashPauseSec: 3, maxWakeSec: 900 })
+  const sleepy = { stance: 'Crash Watch', next_wake_sec: 900, wake_on_move_pct: 25 }
+  t.say(sleepy)
+  await t.engine.start()
+  await until(() => t.briefings.length === 1)
+  const price = t.market.price
+  for (let i = 0; i < 3; i += 1) t.say(sleepy)
+  t.market.setPrice(price * 0.6)
+  await until(() => t.snap().stats.stops.some((x) => x.key === 'crash'))
+  await until(() => t.snap().thoughts.some((x) => x.trigger.startsWith('A safety stop tripped') || x.trigger.startsWith('Price moved')))
+  t.market.setPrice(price * 0.9)
+  const back = Date.now()
+  await until(() => t.snap().stats.stops.length === 0)
+  const paused = Date.now() - back
+  const woke = await until(() => t.snap().thoughts.some((x) => x.trigger === 'A safety stop lifted: Crash stop'), 4000)
+  check('crash stop: it holds for its full pause after the price comes back', paused > 2300, `${paused}ms`)
+  check('crash stop: Astra is woken when it lifts instead of sleeping on for 15 minutes', woke, t.snap().thoughts.map((x) => x.trigger).join(' | '))
+}
+
 const quiet = console.error
 console.error = () => {}
-await Promise.all([lossStop(), crashStop(), failures(), missed(), reflexes(), stale(), handOver(), oneWallet(), aiWallet()])
+await Promise.all([lossStop(), crashStop(), failures(), missed(), reflexes(), stale(), handOver(), oneWallet(), aiWallet(), liftedStop()])
 console.error = quiet
 let bad = 0
 for (const [name, ok, detail] of results) { if (!ok) bad += 1; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : `\n      ${detail}`}`) }
