@@ -211,7 +211,7 @@ function Limits({ limits, stats, rejections }: { limits: HardLimits; stats: Stat
           <ul className="rules">
             <li>It cannot trade against itself: the opposite trade needs the price to move {limits.minReversalPct}% first.</li>
             <li>Selling stays limited: one sell is at most {limits.maxSellPctOfTank}% of the tank and moves the price at most {limits.maxSellImpactPct}%.</li>
-            {limits.noSellBelowCost && <li>It never sells below its own average cost.</li>}
+            {limits.noSellBelowCost && <li>It never sells for less than its tokens cost, fees included.</li>}
             <li>{limits.aiSharePct}% of every fee claim {stats.oneWallet ? 'is set aside to pay' : 'pays'} for the AI{limits.aiSendAtSol > 0 && `, sent to its own wallet each time it reaches ${limits.aiSendAtSol} SOL`}. The other {100 - limits.aiSharePct}% is the tank.</li>
           </ul>
         </div>

@@ -57,6 +57,8 @@ export interface EngineOptions {
 const MIN_TRADE_SOL = 0.002
 const KEEP = { bars: 7200, trades: 2000, tradesShown: 400, actions: 500, rejections: 200, thoughts: 200, notes: 8, strategies: 12 }
 const AUTO_BURN = 'Burned what that buy caught.'
+/** The stance fallback() gives its policy, and so the strategy its moves are filed under. */
+const SAFE_MODE = 'Safe mode'
 const DAY_MS = 86_400_000
 /** Share of the daily AI budget that may be spent at once. The rest becomes available evenly through the day. */
 const AI_BURST = 0.15
@@ -496,6 +498,11 @@ export class Engine {
     return null
   }
 
+  /** Selling at this price would return less than the tokens cost, once the trade fee is paid. */
+  private sellLoses(price: number): boolean {
+    return this.limits.noSellBelowCost && this.avgCost > 0 && price * (1 - this.market.feePct / 100) < this.avgCost
+  }
+
   /** Why a move cannot go through this second, in a few words; null when it can. */
   private blocked(move: Move, now: number): string | null {
     const stop = this.stopFor(move, now)
@@ -503,7 +510,7 @@ export class Engine {
     const price = this.market.price
     if (isBuy(move)) return this.spendable < MIN_TRADE_SOL ? 'nothing to spend until fees arrive' : null
     if (this.tank.tokens * price < (move === 'burn' ? 1e-6 : MIN_TRADE_SOL)) return 'no tokens held'
-    if (move === 'sell' && this.limits.noSellBelowCost && this.avgCost > 0 && price < this.avgCost) return 'the price is under its cost'
+    if (move === 'sell' && this.sellLoses(price)) return 'the price is under its cost after the fee'
     return null
   }
 
@@ -923,8 +930,8 @@ export class Engine {
     let tokens = Math.min(intent.tokens, this.tank.tokens)
     if (tokens * price < MIN_TRADE_SOL) return this.reject(intent.source, what, 'Nothing to sell', 'The tank holds no tokens worth selling.')
     if (tokens < intent.tokens) cut('Holdings', intent.tokens * price, tokens * price, 'SOL')
-    if (L.noSellBelowCost && this.avgCost > 0 && price < this.avgCost) {
-      return this.reject(intent.source, what, 'Never below cost', `Price is ${((1 - price / this.avgCost) * 100).toFixed(1)}% under the tank's average cost.`)
+    if (this.sellLoses(price)) {
+      return this.reject(intent.source, what, 'Never below cost', `After the ${this.market.feePct}% fee this sell would return ${((1 - (price * (1 - this.market.feePct / 100)) / this.avgCost) * 100).toFixed(1)}% less than the tokens cost.`)
     }
     const value = this.tankValue
     const maxSellSol = (value * L.maxSellPctOfTank) / 100
@@ -940,6 +947,10 @@ export class Engine {
       tokens = room / price
     }
     if (tokens * price < MIN_TRADE_SOL) return this.reject(intent.source, what, 'Too small', 'Below the minimum trade size.')
+    // The size itself moves the price, so the whole sell is checked too, not just the price it starts at.
+    if (L.noSellBelowCost && this.avgCost > 0 && this.market.quoteSell(tokens).sol < this.avgCost * tokens) {
+      return this.reject(intent.source, what, 'Never below cost', 'After the fee and the price move of its own size, this sell would return less than the tokens cost.')
+    }
     if (!this.tradeGate(intent, 'sell')) return
 
     const impact = this.market.quoteSell(tokens).impactPct
@@ -1125,9 +1136,12 @@ export class Engine {
     this.emit({ type: 'thought', thought })
   }
 
-  /** The engine's own trades and burns, newest last, without the automatic second half of a buy-and-burn. */
+  /**
+   * Astra's own trades and burns, newest last, without the automatic second half of a buy-and-burn.
+   * What Safe mode did while Astra was offline is not its record to learn from.
+   */
   private ownMoves(): EngineAction[] {
-    return this.actions.filter((a) => a.source !== 'system' && a.kind !== 'claim' && a.why !== AUTO_BURN)
+    return this.actions.filter((a) => a.source !== 'system' && a.kind !== 'claim' && a.why !== AUTO_BURN && a.strategy !== SAFE_MODE)
   }
 
   private briefing(trigger: string): Briefing {
@@ -1226,6 +1240,7 @@ export class Engine {
         valueSol: round(value),
         inventoryPct: value > 0 ? round((this.tank.tokens * price / value) * 100, 1) : 0,
         avgCostSol: this.avgCost,
+        sellBreakEvenPct: round((1 / (1 - this.market.feePct / 100) - 1) * 100, 2),
         priceVsCostPct: this.avgCost > 0 && this.tank.tokens > 0 ? round((price / this.avgCost - 1) * 100, 2) : null,
         pendingFeesSol: round(this.pendingFees),
         burnedPctOfSupply: this.burnedPct(),

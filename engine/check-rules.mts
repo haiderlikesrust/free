@@ -171,8 +171,13 @@ async function missed() {
   await until(() => t.snap().stats.stance === 'Safe mode', 4000)
   s = t.snap()
   check('the fourth miss in a row hands over to Safe mode', s.stats.stance === 'Safe mode' && s.stats.astra === 'offline', `stance ${s.stats.stance} astra ${s.stats.astra}`)
+  t.market.setPrice(t.market.price * 0.97)
+  await until(() => t.snap().actions.some((x) => x.kind === 'buy' && x.strategy === 'Safe mode'), 26_000) // its drop reflex looks 20s back, so it needs that much history first
+  const safeMoves = t.snap().actions.filter((x) => x.strategy === 'Safe mode').length
   t.outage = false
   await until(() => t.snap().stats.stance === 'Keeper', 6000)
+  const told = t.briefings[t.briefings.length - 1]
+  check('what Safe mode did is not counted as Astra\'s own record', safeMoves > 0 && told.yourMoves.length === 0 && told.scorecard.buys.count === 0, `safe ${safeMoves} told ${JSON.stringify(told.yourMoves)}`)
   s = t.snap()
   check('Astra takes back control when it answers again', s.stats.stance === 'Keeper' && s.stats.astra === 'ok' && s.orders.length === 1 && s.orders[0].when === 'drop', `stance ${s.stats.stance} astra ${s.stats.astra} orders ${s.orders.map((o) => o.when)}`)
 }
@@ -197,7 +202,7 @@ async function reflexes() {
   let s = t.snap()
   const buy = s.actions.find((x) => x.kind === 'buy')
   check('big_sell reflex buys 50% of spendable SOL', !!buy && Math.abs(buy.sol - 2.475) < 0.001 && buy.source === 'order', JSON.stringify(buy))
-  check('a reflex that cannot act shows why it waits', s.orders.find((o) => o.when === 'above_cost')?.waiting === 'the price is under its cost', JSON.stringify(s.orders.map((o) => [o.when, o.waiting])))
+  check('a reflex that cannot act shows why it waits', s.orders.find((o) => o.when === 'above_cost')?.waiting === 'the price is under its cost after the fee', JSON.stringify(s.orders.map((o) => [o.when, o.waiting])))
   t.market.setPrice(t.market.price * 1.1)
   await until(() => t.snap().actions.some((x) => x.kind === 'sell'), 2000)
   s = t.snap()
@@ -373,9 +378,29 @@ async function liftedStop() {
   check('crash stop: Astra is woken when it lifts instead of sleeping on for 15 minutes', woke, t.snap().thoughts.map((x) => x.trigger).join(' | '))
 }
 
+/** A sell that clears the average cost but not the fee is still a loss. */
+async function sellCost() {
+  const t = make('sell-cost')
+  t.say({ stance: 'Round trip', actions: [{ ...HOLD, sol: 0.5, why: 'hold' }] })
+  await t.engine.start()
+  await until(() => t.snap().stats.tankTokens > 0)
+  const cost = t.snap().stats.avgCost
+  t.market.setPrice(cost * 1.005)
+  const sell = { type: 'sell' as const, sol: 0, tokens: 100_000, why: 'take profit' }
+  await t.ask({ stance: 'Round trip', actions: [sell] })
+  let s = t.snap()
+  const bf = t.briefings[t.briefings.length - 1]
+  check('a sell 0.5% above cost is refused while the fee is 1%', !s.actions.some((x) => x.kind === 'sell') && rules(s).includes('Never below cost') && bf.tank.sellBreakEvenPct === 1.01, `${rules(s).join(' | ')} break-even ${bf.tank.sellBreakEvenPct}`)
+  t.market.setPrice(cost * 1.05)
+  await t.ask({ stance: 'Round trip', actions: [sell] })
+  s = t.snap()
+  const sold = s.actions.find((x) => x.kind === 'sell')
+  check('a sell 5% above cost goes through and earns after fees', !!sold && sold.sol > sold.tokens * cost, JSON.stringify(sold))
+}
+
 const quiet = console.error
 console.error = () => {}
-await Promise.all([lossStop(), crashStop(), failures(), missed(), reflexes(), stale(), handOver(), oneWallet(), aiWallet(), liftedStop()])
+await Promise.all([lossStop(), crashStop(), failures(), missed(), reflexes(), stale(), handOver(), oneWallet(), aiWallet(), liftedStop(), sellCost()])
 console.error = quiet
 let bad = 0
 for (const [name, ok, detail] of results) { if (!ok) bad += 1; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : `\n      ${detail}`}`) }

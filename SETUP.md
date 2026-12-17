@@ -105,7 +105,7 @@ for beyond them is cut or refused and shown on the desk.
   `LIMIT_MIN_REVERSAL_PCT` first. This is not a setting to turn off (it has a floor of 0.5%);
   it is what keeps this market making and not wash trading.
 - **Selling stays limited:** per sell (`LIMIT_MAX_SELL_PCT`, `LIMIT_MAX_SELL_IMPACT_PCT`), per
-  hour (`LIMIT_HOURLY_SELL_X`), and never below cost while `LIMIT_NO_SELL_BELOW_COST=true`.
+  hour (`LIMIT_HOURLY_SELL_X`), and never for less than the tokens cost, fee included, while `LIMIT_NO_SELL_BELOW_COST=true`.
   With that last rule on, tokens bought above the current price can only be held or burned.
 - **Its words are checked.** Everything Astra writes is printed publicly, so code cuts links,
   handles and addresses out of it and withholds any sentence that promises a price or tells

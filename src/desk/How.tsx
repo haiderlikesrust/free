@@ -298,7 +298,7 @@ export default function How() {
             </p>
             <dl className="rule-list">
               <div><dt>No trading against itself</dt><dd>After it buys, it cannot sell until the price has risen at least {L.minReversalPct}%. After it sells, it cannot buy until the price has fallen at least {L.minReversalPct}%. This holds for {span(L.reversalWindowSec)} after each trade. It cannot pass tokens back and forth to make the coin look busy.</dd></div>
-              {L.noSellBelowCost && <div><dt>Never sell at a loss</dt><dd>It cannot sell while the price is under its own average cost.</dd></div>}
+              {L.noSellBelowCost && <div><dt>Never sell at a loss</dt><dd>It cannot sell when, after the trading fee, it would get back less than the tokens cost on average.</dd></div>}
               <div><dt>Small sells only</dt><dd>One sell is at most {L.maxSellPctOfTank}% of the tank’s value and may move the price at most {L.maxSellImpactPct}%.</dd></div>
               <div><dt>A cap on selling per hour</dt><dd>In any hour it can sell at most {L.hourlySellX === 1 ? 'the value of the tank' : `${L.hourlySellX}× the value of the tank`}.</dd></div>
               <div><dt>A cap on speed</dt><dd>At most {L.maxTradesPerMin} trades a minute.</dd></div>
